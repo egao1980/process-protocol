@@ -68,6 +68,10 @@ Windows job objects: UIOP / SBCL cannot create the child suspended, so the job i
 
 Backends written for 0.3 must add `process-group` to their `backend-run` / `backend-launch` methods and `tree` to `process-kill` (the generic lambda lists name them).
 
+## Signals (0.4.2)
+
+- `set-signal` records the handler only after the native install succeeds (Unix). A rejected install (e.g. an out-of-range number) leaves `get-signal` at its previous value (#12). Windows has no native install: the handler is recorded for in-process `raise-signal` as before.
+
 ## License
 
 MIT
