@@ -149,13 +149,15 @@
       (error 'process-signal-error
              :signum signo
              :message "handler must be :default, :ignore, or a function"))
-    (setf (gethash signo *signal-handlers*) handler)
+    ;; 0.4.2 (#12): install first, record after. A rejected install leaves
+    ;; the registry as it was. Windows has no native install: record only.
     (unless (%windows-p)
       (%enable-interrupt signo
                          (cond
                            ((eq handler :default) :default)
                            ((eq handler :ignore) :ignore)
                            (t (%wrap-handler handler)))))
+    (setf (gethash signo *signal-handlers*) handler)
     handler))
 
 (defun get-signal (name)

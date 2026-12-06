@@ -41,3 +41,16 @@
            (sleep 0.15)
            (ok (eql seen (process-protocol:signal-number name))))
       (process-protocol:set-signal name :default))))
+
+;;; 0.4.2 (#12): a rejected native install is not recorded.
+(deftest failed-install-keeps-previous-handler
+  (unless (or (find :win32 *features*) (find :windows *features*))
+    (let ((bad 100000))
+      (ok (signals (process-protocol:set-signal bad :ignore) 'error))
+      (ok (eq :default (process-protocol:get-signal bad)))
+      (unwind-protect
+           (progn
+             (setf (gethash bad process-protocol::*signal-handlers*) :ignore)
+             (ok (signals (process-protocol:set-signal bad (lambda (n) n)) 'error))
+             (ok (eq :ignore (process-protocol:get-signal bad))))
+        (remhash bad process-protocol::*signal-handlers*)))))
