@@ -1,5 +1,5 @@
 (defsystem "process-protocol"
-  :version "0.4.2"
+  :version "0.5.0"
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "egao1980"
   :license "MIT"
@@ -10,17 +10,19 @@
   :components ((:file "package")
                (:file "conditions")
                (:file "options")
+               (:file "environment")
                (:file "protocol")
                (:file "signals"))
   :in-order-to ((test-op (test-op "process-protocol/tests"))))
 
 (defsystem "process-protocol/tests"
-  :depends-on ("process-protocol" "rove")
+  :depends-on ("process-protocol" "rove" "uiop")
   :pathname "tests"
   :serial t
   :components ((:file "package")
                (:file "protocol-test")
                (:file "options-test")
+               (:file "environment-test")
                (:file "signal-test")
                (:file "tree-test"))
   :perform (test-op (o c)

@@ -68,6 +68,19 @@ Windows job objects: UIOP / SBCL cannot create the child suspended, so the job i
 
 Backends written for 0.3 must add `process-group` to their `backend-run` / `backend-launch` methods and `tree` to `process-kill` (the generic lambda lists name them).
 
+## Own environment (0.5.0)
+
+UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) but cannot remove a variable. These do all three on SBCL, CCL, ECL (and LispWorks), with no contrib:
+
+```lisp
+(setf (stack-process:environment-variable "LC_ALL") "C")  ; children inherit it
+(stack-process:environment-variable "LC_ALL")             ; → "C"
+(stack-process:unset-environment-variable "LC_ALL")       ; → T (NIL when it was not set)
+(setf (stack-process:environment-variable "LC_ALL") nil)  ; also removes
+```
+
+ABCL reads only (the JVM environment is fixed): a change signals `environment-unsupported-error` (a `process-error`). A bad name (empty, or with `=`) signals `process-error`. Windows SBCL updates both the C runtime table and the Win32 block.
+
 ## Signals (0.4.2)
 
 - `set-signal` records the handler only after the native install succeeds (Unix). A rejected install (e.g. an out-of-range number) leaves `get-signal` at its previous value (#12). Windows has no native install: the handler is recorded for in-process `raise-signal` as before.

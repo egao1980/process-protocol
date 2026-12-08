@@ -44,3 +44,17 @@ combination that cannot start the child in its own group.")
                          "the process does not lead its own process group")
                      (let ((cmd (process-error-command c)))
                        (if (listp cmd) cmd (list cmd)))))))
+
+(define-condition environment-unsupported-error (process-error)
+  ((name :initarg :name :reader environment-unsupported-error-name :initform nil
+         :documentation "The variable asked for.")
+   (operation :initarg :operation :reader environment-unsupported-error-operation
+              :initform nil :documentation ":READ, :SET or :UNSET."))
+  (:documentation "This Lisp cannot read or change its own environment (ABCL:
+the JVM environment is read-only). ENVIRONMENT-VARIABLE / (SETF
+ENVIRONMENT-VARIABLE) / UNSET-ENVIRONMENT-VARIABLE signal it instead of
+pretending.")
+  (:report (lambda (c s)
+             (format s "this Lisp cannot ~(~a~) environment variable ~s"
+                     (environment-unsupported-error-operation c)
+                     (environment-unsupported-error-name c)))))
