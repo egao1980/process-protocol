@@ -15,6 +15,7 @@
            #:environment-unsupported-error
            #:environment-unsupported-error-name
            #:environment-unsupported-error-operation
+           #:environment-unsupported-error-reason
 
            #:process-backend
            #:*process-backend*
