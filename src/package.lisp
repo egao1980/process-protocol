@@ -12,6 +12,9 @@
            #:process-signal-error-signum
            #:process-group-error
            #:process-group-error-process
+           #:environment-unsupported-error
+           #:environment-unsupported-error-name
+           #:environment-unsupported-error-operation
 
            #:process-backend
            #:*process-backend*
@@ -45,6 +48,8 @@
            #:windows-p
            #:merge-environment
            #:environment-strings
+           #:environment-variable
+           #:unset-environment-variable
            #:normalize-capture
            #:normalize-element-type
 

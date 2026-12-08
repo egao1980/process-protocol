@@ -1,0 +1,44 @@
+(in-package #:process-protocol/tests)
+
+(defparameter *var* "PROCESS_PROTOCOL_ENV_TEST")
+
+(defun %child-sees (name)
+  "The value of NAME in a child shell, or NIL."
+  (let ((out (string-right-trim
+              '(#\Return #\Newline)
+              (uiop:run-program (if (process-protocol:windows-p)
+                                    (list "cmd" "/c" (format nil "if defined ~a (echo [%~a%]) else (echo NONE)" name name))
+                                    (list "/bin/sh" "-c" (format nil "if [ -n \"${~a+x}\" ]; then echo \"[$~a]\"; else echo NONE; fi" name name)))
+                                :output :string))))
+    (if (string= out "NONE") nil (string-trim "[]" out))))
+
+(deftest set-and-unset-environment-variable
+  #+abcl
+  (progn
+    (ok (stringp (process-protocol:environment-variable "PATH")))
+    (ok (signals (setf (process-protocol:environment-variable *var*) "x")
+                 'process-protocol:environment-unsupported-error))
+    (ng (process-protocol:unset-environment-variable *var*) "not set: nothing to do"))
+  #-abcl
+  (unwind-protect
+       (progn
+         (ng (process-protocol:environment-variable *var*))
+         (ng (process-protocol:unset-environment-variable *var*) "not set")
+         (ok (equal "one two" (setf (process-protocol:environment-variable *var*) "one two")))
+         (ok (equal "one two" (process-protocol:environment-variable *var*)))
+         (ok (equal "one two" (uiop:getenv *var*)) "UIOP sees it")
+         (ok (equal "one two" (%child-sees *var*)) "a child inherits it")
+         (ok (process-protocol:unset-environment-variable *var*))
+         (ng (process-protocol:environment-variable *var*))
+         (ng (uiop:getenv *var*))
+         (ng (%child-sees *var*) "a child no longer sees it")
+         (setf (process-protocol:environment-variable *var*) "x")
+         (ok (null (setf (process-protocol:environment-variable *var*) nil)))
+         (ng (process-protocol:environment-variable *var*) "a NIL value removes it"))
+    (ignore-errors (process-protocol:unset-environment-variable *var*))))
+
+(deftest environment-variable-bad-names
+  (ok (signals (setf (process-protocol:environment-variable "A=B") "x")
+               'process-protocol:process-error))
+  (ok (signals (setf (process-protocol:environment-variable "") "x")
+               'process-protocol:process-error)))
