@@ -70,7 +70,7 @@ Backends written for 0.3 must add `process-group` to their `backend-run` / `back
 
 ## Own environment (0.5.0)
 
-UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) but cannot remove a variable. These do all three on SBCL, CCL, ECL (and LispWorks), with no contrib:
+UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) but cannot remove a variable. These do all three on SBCL, CCL, ECL, ABCL (and LispWorks), with no contrib:
 
 ```lisp
 (setf (stack-process:environment-variable "LC_ALL") "C")  ; children inherit it
@@ -79,7 +79,7 @@ UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) b
 (setf (stack-process:environment-variable "LC_ALL") nil)  ; also removes
 ```
 
-ABCL reads only (the JVM environment is fixed): a change signals `environment-unsupported-error` (a `process-error`). A bad name (empty, or with `=`) signals `process-error`. Windows SBCL updates both the C runtime table and the Win32 block.
+ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environment still changes, in two layers. (1) The native environ: libc `setenv` / `unsetenv` (`_putenv_s` on Windows) through JNA when it is on the class path, else the JDK 22+ foreign function API; native libraries see it. (2) Java's cached copy in `java.lang.ProcessEnvironment`, so `System.getenv`, `ext:getenv` / UIOP and `ProcessBuilder` children see it: reached with `setAccessible` when `--add-opens java.base/java.util=ALL-UNNAMED` (and `java.base/java.lang` on Windows) is given, else through `sun.misc.Unsafe`. On JDK 24+ the JDK prints a one-time warning for each; `--enable-native-access=ALL-UNNAMED` and the `--add-opens` flags silence them. `environment-unsupported-error` comes only when both layers fail, and `environment-unsupported-error-reason` says what each one said. A bad name (empty, or with `=`) signals `process-error`. Windows SBCL updates both the C runtime table and the Win32 block.
 
 ## Signals (0.4.2)
 

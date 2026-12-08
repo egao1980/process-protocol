@@ -13,13 +13,6 @@
     (if (string= out "NONE") nil (string-trim "[]" out))))
 
 (deftest set-and-unset-environment-variable
-  #+abcl
-  (progn
-    (ok (stringp (process-protocol:environment-variable "PATH")))
-    (ok (signals (setf (process-protocol:environment-variable *var*) "x")
-                 'process-protocol:environment-unsupported-error))
-    (ng (process-protocol:unset-environment-variable *var*) "not set: nothing to do"))
-  #-abcl
   (unwind-protect
        (progn
          (ng (process-protocol:environment-variable *var*))
@@ -35,6 +28,16 @@
          (setf (process-protocol:environment-variable *var*) "x")
          (ok (null (setf (process-protocol:environment-variable *var*) nil)))
          (ng (process-protocol:environment-variable *var*) "a NIL value removes it"))
+    (ignore-errors (process-protocol:unset-environment-variable *var*))))
+
+#+abcl
+(deftest abcl-native-environment-layer
+  "The libc environ changes too (what native libraries read)."
+  (unwind-protect
+       (progn
+         (setf (process-protocol:environment-variable *var*) "native")
+         (ok (null (process-protocol::%abcl-native-setenv *var* "native2")) "native setenv works")
+         (ok (null (process-protocol::%abcl-native-setenv *var* nil)) "native unsetenv works"))
     (ignore-errors (process-protocol:unset-environment-variable *var*))))
 
 (deftest environment-variable-bad-names

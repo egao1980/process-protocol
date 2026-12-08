@@ -49,12 +49,16 @@ combination that cannot start the child in its own group.")
   ((name :initarg :name :reader environment-unsupported-error-name :initform nil
          :documentation "The variable asked for.")
    (operation :initarg :operation :reader environment-unsupported-error-operation
-              :initform nil :documentation ":READ, :SET or :UNSET."))
-  (:documentation "This Lisp cannot read or change its own environment (ABCL:
-the JVM environment is read-only). ENVIRONMENT-VARIABLE / (SETF
+              :initform nil :documentation ":READ, :SET or :UNSET.")
+   (reason :initarg :reason :reader environment-unsupported-error-reason :initform nil
+           :documentation "Why, when the Lisp tried (ABCL: what each layer said)."))
+  (:documentation "This Lisp cannot read or change its own environment (an
+unknown Lisp; ABCL when neither the native nor the Java layer could be
+changed). ENVIRONMENT-VARIABLE / (SETF
 ENVIRONMENT-VARIABLE) / UNSET-ENVIRONMENT-VARIABLE signal it instead of
 pretending.")
   (:report (lambda (c s)
-             (format s "this Lisp cannot ~(~a~) environment variable ~s"
+             (format s "this Lisp cannot ~(~a~) environment variable ~s~@[: ~a~]"
                      (environment-unsupported-error-operation c)
-                     (environment-unsupported-error-name c)))))
+                     (environment-unsupported-error-name c)
+                     (environment-unsupported-error-reason c)))))

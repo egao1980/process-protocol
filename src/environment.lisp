@@ -45,6 +45,115 @@ reads, and in the Win32 block (SetEnvironmentVariableW), which children inherit.
        name value))
     (zerop crt)))
 
+;;; ABCL. System.getenv() hands back an unmodifiable map, but the process
+;;; environment can still change, in two layers:
+;;; 1. the native environ (libc setenv / unsetenv, _putenv_s on Windows), which
+;;;    native libraries see: through JNA when it is on the class path, else the
+;;;    JDK 22+ foreign function API (java.lang.foreign);
+;;; 2. Java's cached copy (java.lang.ProcessEnvironment), which System.getenv,
+;;;    EXT:GETENV / UIOP and ProcessBuilder children read: the map inside the
+;;;    unmodifiable view, reached with setAccessible when java.base/java.util
+;;;    is opened (--add-opens), else through sun.misc.Unsafe.
+;;; Both JDK paths print a one-time warning on JDK 24+ (restricted native
+;;; access, Unsafe); --enable-native-access=ALL-UNNAMED and --add-opens
+;;; java.base/java.util=ALL-UNNAMED java.base/java.lang=ALL-UNNAMED avoid them.
+
+#+abcl
+(progn
+  (defun %abcl-field (object class-name field-name &key static)
+    "The value of FIELD-NAME, a private field of CLASS-NAME (of OBJECT, or
+static): setAccessible first, sun.misc.Unsafe when the module is closed."
+    (let ((field (java:jcall "getDeclaredField" (java:jclass class-name) field-name)))
+      (handler-case
+          (progn (java:jcall "setAccessible" field t)
+                 (java:jcall "get" field (if static java:+null+ object)))
+        (error ()
+          (let* ((uf (java:jcall "getDeclaredField" (java:jclass "sun.misc.Unsafe") "theUnsafe"))
+                 (unsafe (progn (java:jcall "setAccessible" uf t)
+                                (java:jcall "get" uf java:+null+))))
+            (if static
+                (java:jcall "getObject" unsafe
+                            (java:jcall "staticFieldBase" unsafe field)
+                            (java:jcall "staticFieldOffset" unsafe field))
+                (java:jcall "getObject" unsafe object
+                            (java:jcall "objectFieldOffset" unsafe field))))))))
+
+  (defun %abcl-map-put (map name value)
+    ;; Through the public java.util.Map method: the map's own class is private.
+    (if value
+        (java:jcall (java:jmethod "java.util.Map" "put" "java.lang.Object" "java.lang.Object")
+                    map name value)
+        (java:jcall (java:jmethod "java.util.Map" "remove" "java.lang.Object") map name)))
+
+  (defun %abcl-java-setenv (name value)
+    "Layer 2. → NIL, or a string saying why it failed."
+    (handler-case
+        (let ((m (%abcl-field (java:jstatic "getenv" "java.lang.System")
+                              "java.util.Collections$UnmodifiableMap" "m")))
+          (%abcl-map-put m name value)
+          (when (windows-p)
+            ;; System.getenv(name) reads this case-insensitive copy there.
+            (%abcl-map-put (%abcl-field nil "java.lang.ProcessEnvironment"
+                                        "theCaseInsensitiveEnvironment" :static t)
+                           name value))
+          nil)
+      (error (e)
+        (format nil "Java's environment map: ~a (try --add-opens java.base/java.util=ALL-UNNAMED)" e))))
+
+  (defun %abcl-jna-call (function args)
+    (let ((f (java:jstatic "getFunction" "com.sun.jna.Function"
+                           (if (windows-p) "msvcrt" "c") function)))
+      (java:jcall "invokeInt" f (java:jnew-array-from-list "java.lang.Object" args))))
+
+  (defun %abcl-ffm-call (function args)
+    "FUNCTION (int result; string or integer ARGS) through java.lang.foreign."
+    (let* ((linker (java:jstatic "nativeLinker" "java.lang.foreign.Linker"))
+           (symbol (java:jcall "find" (java:jcall "defaultLookup" linker) function))
+           (int (java:jfield "java.lang.foreign.ValueLayout" "JAVA_INT"))
+           (address (java:jfield "java.lang.foreign.ValueLayout" "ADDRESS"))
+           (descriptor (java:jstatic "of" "java.lang.foreign.FunctionDescriptor" int
+                                     (java:jnew-array-from-list
+                                      "java.lang.foreign.MemoryLayout"
+                                      (mapcar (lambda (a) (if (stringp a) address int)) args))))
+           (arena (java:jstatic "ofConfined" "java.lang.foreign.Arena")))
+      (unless (java:jcall "isPresent" symbol)
+        (error "no native ~a" function))
+      (unwind-protect
+           (java:jcall "invokeWithArguments"
+                       (java:jcall "downcallHandle" linker (java:jcall "get" symbol) descriptor
+                                   (java:jnew-array "java.lang.foreign.Linker$Option" 0))
+                       (java:jnew-array-from-list
+                        "java.lang.Object"
+                        (mapcar (lambda (a)
+                                  (if (stringp a)
+                                      (java:jcall "allocateFrom" arena a)
+                                      (java:jnew "java.lang.Integer" a)))
+                                args)))
+        (java:jcall "close" arena))))
+
+  (defun %abcl-native-setenv (name value)
+    "Layer 1. → NIL, or a string saying why it failed."
+    (multiple-value-bind (function args)
+        (cond ((windows-p) (values "_putenv_s" (list name (or value ""))))
+              (value (values "setenv" (list name value 1)))
+              (t (values "unsetenv" (list name))))
+      (let ((jna (ignore-errors (java:jclass "com.sun.jna.Function"))))
+        (handler-case
+            (let ((r (if jna (%abcl-jna-call function args) (%abcl-ffm-call function args))))
+              (if (eql r 0) nil (format nil "~a returned ~a" function r)))
+          (error (e)
+            (format nil "native ~a via ~:[java.lang.foreign (JDK 22+)~;JNA~]: ~a"
+                    function jna e))))))
+
+  (defun %abcl-setenv (name value)
+    (let ((native (%abcl-native-setenv name value))
+          (java (%abcl-java-setenv name value)))
+      (if (and native java)
+          (error 'environment-unsupported-error
+                 :name name :operation (if value :set :unset)
+                 :reason (format nil "~a; ~a" native java))
+          t))))
+
 (defun %setenv (name value)
   "Set NAME to VALUE, or remove it when VALUE is NIL. → true on success."
   #+(and sbcl (not win32))
@@ -61,15 +170,16 @@ reads, and in the Win32 block (SetEnvironmentVariableW), which children inherit.
   ;; ECL: a NIL value calls unsetenv(3).
   #+ecl (progn (ext:setenv name value) t)
   #+lispworks (progn (hcl:setenv name value) t)
-  ;; ABCL: the JVM environment is read-only.
-  #-(or sbcl ccl ecl lispworks)
+  #+abcl (%abcl-setenv name value)
+  #-(or sbcl ccl ecl lispworks abcl)
   (error 'environment-unsupported-error :name name :operation (if value :set :unset)))
 
 (defun (setf environment-variable) (value name)
   "Set the environment variable NAME of this process to the string VALUE; a
 NIL VALUE removes it (as a NIL value in MERGE-ENVIRONMENT). Children started
 afterwards inherit the change. Signals ENVIRONMENT-UNSUPPORTED-ERROR where the
-Lisp cannot change its environment (ABCL), and PROCESS-ERROR when the OS
+Lisp cannot change its environment (on ABCL only when both the native and the
+Java layer fail; ENVIRONMENT-UNSUPPORTED-ERROR-REASON says why), and PROCESS-ERROR when the OS
 refuses (a NAME with \"=\", say)."
   (check-type name string)
   (check-type value (or null string))
