@@ -1,5 +1,5 @@
 (defsystem "process-protocol"
-  :version "0.5.1"
+  :version "0.6.0"
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -12,7 +12,8 @@
                (:file "options")
                (:file "environment")
                (:file "protocol")
-               (:file "signals"))
+               (:file "signals")
+               (:file "exception-ports"))
   :in-order-to ((test-op (test-op "process-protocol/tests"))))
 
 (defsystem "process-protocol/tests"
@@ -24,7 +25,8 @@
                (:file "options-test")
                (:file "environment-test")
                (:file "signal-test")
-               (:file "tree-test"))
+               (:file "tree-test")
+               (:file "exception-ports-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
