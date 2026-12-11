@@ -85,6 +85,16 @@ ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environm
 
 - `set-signal` records the handler only after the native install succeeds (Unix). A rejected install (e.g. an out-of-range number) leaves `get-signal` at its previous value (#12). Windows has no native install: the handler is recorded for in-process `raise-signal` as before.
 
+## Inherited Mach exception ports (0.6.0)
+
+macOS: a parent with an in-process crash reporter (Zed) hands its Mach exception port to the processes it starts. That port swallows SBCL's `brk` traps and the image spins ([lisp-mcp#27](https://github.com/egao1980/lisp-mcp/issues/27)). Call `reset-inherited-exception-ports` first thing in `main`; children inherit the cleared ports.
+
+- `reset-inherited-exception-ports` → `T` when cleared. No-op (`NIL`) off SBCL on macOS.
+- `inherited-exception-ports` → handlers still installed, `(mask port behavior)` each.
+- `exception-ports &optional mask` → all entries for `mask` (default `+signal-mapped-exception-mask+`).
+
+sb-alien only: no CFFI.
+
 ## License
 
 MIT

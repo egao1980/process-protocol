@@ -59,6 +59,10 @@
            #:valid-signals
            #:set-signal
            #:get-signal
-           #:raise-signal))
+           #:raise-signal
+           #:+signal-mapped-exception-mask+
+           #:exception-ports
+           #:inherited-exception-ports
+           #:reset-inherited-exception-ports))
 
 (in-package #:process-protocol)
