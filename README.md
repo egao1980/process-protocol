@@ -85,6 +85,13 @@ ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environm
 
 - `set-signal` records the handler only after the native install succeeds (Unix). A rejected install (e.g. an out-of-range number) leaves `get-signal` at its previous value (#12). Windows has no native install: the handler is recorded for in-process `raise-signal` as before.
 
+## Signals on every Lisp (0.7.0)
+
+- `signal-number`, `signal-name`, `valid-signals`: SBCL, ECL, CCL, ABCL and others. Numbers come from the image (CCL: its interface database; ABCL: the JVM), else a Linux / BSD table.
+- `set-signal` / `raise-signal` on Unix: SBCL `enable-interrupt`; ECL `ext:set-signal-handler`; CCL kernel signal semaphores, the handler runs in a watcher thread; ABCL `sun.misc.Signal`.
+- `signals-supported-p` → `T` when `set-signal` can install handlers here. Elsewhere `set-signal` signals `process-signal-error`.
+- Lisps keep some signals for themselves (ECL: `:usr1`; CCL: `:usr1` and `:usr2`; the JVM: `:quit`). `set-signal` refuses them with `process-signal-error`.
+
 ## Inherited Mach exception ports (0.6.0)
 
 macOS: a parent with an in-process crash reporter (Zed) hands its Mach exception port to the processes it starts. That port swallows SBCL's `brk` traps and the image spins ([lisp-mcp#27](https://github.com/egao1980/lisp-mcp/issues/27)). Call `reset-inherited-exception-ports` first thing in `main`; children inherit the cleared ports.

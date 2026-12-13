@@ -1,7 +1,9 @@
 (in-package #:process-protocol)
 
 ;;; Python signal — current-process handlers. Child kill stays PROCESS-KILL.
-;;; Unix: SBCL enable-interrupt + unix-kill.
+;;; Unix (#18): SBCL enable-interrupt + unix-kill; ECL ext:set-signal-handler
+;;; + si:killpid; CCL kernel signal semaphores (wait-for-signal) + a watcher
+;;; thread; ABCL sun.misc.Signal. Other Lisps: numbers only.
 ;;; Windows: in-process dispatch (no enable-interrupt). CRT names only.
 
 (defparameter *signal-aliases*
@@ -14,6 +16,19 @@
 (defparameter *windows-signal-numbers*
   '((:int . 2) (:ill . 4) (:fpe . 8) (:segv . 11)
     (:term . 15) (:break . 21) (:abrt . 22)))
+
+;;; #18: used when the image names no number (CCL without its interface
+;;; database, other Lisps). Linux: the generic layout (x86, ARM, RISC-V).
+(defparameter *linux-signal-numbers*
+  '((:hup . 1) (:int . 2) (:quit . 3) (:ill . 4) (:trap . 5) (:abrt . 6)
+    (:fpe . 8) (:kill . 9) (:usr1 . 10) (:segv . 11) (:usr2 . 12) (:pipe . 13)
+    (:alrm . 14) (:term . 15) (:chld . 17) (:cont . 18) (:stop . 19) (:tstp . 20)))
+
+;;; Darwin and the BSDs.
+(defparameter *bsd-signal-numbers*
+  '((:hup . 1) (:int . 2) (:quit . 3) (:ill . 4) (:trap . 5) (:abrt . 6)
+    (:fpe . 8) (:kill . 9) (:segv . 11) (:pipe . 13) (:alrm . 14) (:term . 15)
+    (:stop . 17) (:tstp . 18) (:cont . 19) (:chld . 20) (:usr1 . 30) (:usr2 . 31)))
 
 (defparameter *uncatchable-signals* '(:kill :stop))
 
@@ -39,6 +54,37 @@
   (or (%sbcl-bound :sb-unix posix-name)
       (%sbcl-bound :sb-posix posix-name)))
 
+(defun %os-signal-number (name)
+  (let ((table (cond ((%windows-p) nil)
+                     ((find :linux *features*) *linux-signal-numbers*)
+                     ((some (lambda (f) (find f *features*))
+                            '(:darwin :freebsd :openbsd :netbsd :bsd))
+                      *bsd-signal-numbers*))))
+    (cdr (assoc name table :test #'eq))))
+
+#+ccl
+(defun %ccl-os-constant (posix-name)
+  "Value of #$POSIX-NAME from CCL's interface database, or NIL."
+  (ignore-errors
+    (let ((pkg (find-package (ccl::ftd-interface-package-name ccl::*target-ftd*))))
+      (and pkg
+           (let ((n (ccl::load-os-constant (intern posix-name pkg))))
+             (and (integerp n) n))))))
+
+#+abcl
+(defun %jvm-signal (name)
+  (java:jnew "sun.misc.Signal" (symbol-name name)))
+
+(defun %native-signal-number (name)
+  "The image's own number for keyword NAME, or NIL."
+  (let ((posix (format nil "SIG~A" (symbol-name name))))
+    (declare (ignorable posix))
+    #+sbcl (%sbcl-signal-number posix)
+    #+ecl (%sbcl-bound :ext (format nil "+~A+" posix))
+    #+ccl (%ccl-os-constant posix)
+    #+abcl (ignore-errors (java:jcall "getNumber" (%jvm-signal name)))
+    #-(or sbcl ecl ccl abcl) nil))
+
 (defun %canonical-name (name)
   (or (cdr (assoc name *signal-aliases* :test #'eq))
       name))
@@ -49,13 +95,11 @@
         (table (make-hash-table :test #'eq))
         (by-number (make-hash-table :test #'eql)))
     (dolist (name names)
-      (let* ((posix (format nil "SIG~A" (symbol-name name)))
-             (n (or (%sbcl-signal-number posix)
-                    (let ((win (cdr (assoc name *windows-signal-numbers* :test #'eq))))
-                      (when (and win (or (find :win32 *features*)
-                                         (find :windows *features*)))
-                        win)))))
-        (when n
+      (let ((n (or (%native-signal-number name)
+                   (if (%windows-p)
+                       (cdr (assoc name *windows-signal-numbers* :test #'eq))
+                       (%os-signal-number name)))))
+        (when (integerp n)
           (setf (gethash name table) n
                 (gethash n by-number) name))))
     (values table by-number)))
@@ -89,7 +133,7 @@
   (gethash signum *signal-by-number*))
 
 (defun valid-signals ()
-  "Keywords this image can name. Always includes :INT and :TERM on SBCL / Windows CRT."
+  "Keywords this image can name. Always includes :INT and :TERM on Unix and the Windows CRT."
   (let ((keys '()))
     (maphash (lambda (k v)
                (declare (ignore v))
@@ -101,6 +145,9 @@
   (or (find :win32 *features*) (find :windows *features*)))
 
 (defun %pid ()
+  #+ecl (ext:getpid)
+  #+ccl (ccl:external-call "getpid" :int)
+  #-(or ecl ccl)
   (let ((fn (or (%sbcl-fbound :sb-unix "UNIX-GETPID")
                 (%sbcl-fbound :sb-posix "GETPID"))))
     (unless fn
@@ -110,10 +157,26 @@
 (defun %enable-interrupt (signo handler)
   (let ((fn (%sbcl-fbound :sb-sys "ENABLE-INTERRUPT")))
     (unless fn
-      (error 'process-signal-error :message "enable-interrupt not available"))
-    (funcall fn signo handler)))
+      (error 'process-signal-error
+             :signum signo
+             :message (format nil "signal handlers are not supported on ~A"
+                              (lisp-implementation-type))))
+    (funcall fn signo (cond
+                        ((eq handler :default) :default)
+                        ((eq handler :ignore) :ignore)
+                        (t (%wrap-handler handler))))))
+
+(defun %check-kill (signo status)
+  (unless (eql status 0)
+    (error 'process-signal-error
+           :signum signo
+           :message (format nil "kill(2) of signal ~D failed" signo))))
 
 (defun %raise (signo)
+  #+ecl (%check-kill signo (si:killpid (%pid) signo))
+  #+ccl (%check-kill signo (ccl:external-call "kill" :int (%pid) :int signo :int))
+  #+abcl (%abcl-raise signo)
+  #-(or ecl ccl abcl)
   (let ((unix-kill (%sbcl-fbound :sb-unix "UNIX-KILL"))
         (posix-kill (%sbcl-fbound :sb-posix "KILL")))
     (cond
@@ -136,6 +199,125 @@
     (declare (ignore info context))
     (funcall fn signo)))
 
+;;; ECL: ext:catch-signal refuses what ECL keeps (SIGUSR1 here, its thread
+;;; interrupt signal); try it before the handler is stored.
+#+ecl
+(defun %ecl-install (signo handler)
+  (cond
+    ((eq handler :default) (ext:catch-signal signo :default))
+    ((eq handler :ignore) (ext:catch-signal signo :ignore))
+    (t (ext:catch-signal signo t)
+       (ext:set-signal-handler signo (lambda () (funcall handler signo))))))
+
+;;; CCL has no handler API. Its kernel posts a semaphore per signal
+;;; (wait-for-signal); a watcher thread per signal waits on it and calls the
+;;; handler there. :DEFAULT / :IGNORE set SIG_DFL / SIG_IGN; going back to a
+;;; function restores the kernel's saved sigaction.
+#+ccl
+(progn
+  (defvar *ccl-kernel-actions* (make-hash-table :test #'eql)
+    "signo → foreign copy of the kernel's struct sigaction.")
+  (defvar *ccl-watchers* (make-hash-table :test #'eql))
+  (defconstant +ccl-sigaction-bytes+ 512
+    "More than struct sigaction on any CCL target.")
+  (defconstant +einval+ 22)
+
+  (defun %ccl-sigaction (signo new old)
+    (ccl:external-call "sigaction" :int signo :address new :address old :int))
+
+  (defun %ccl-dispatch (signo)
+    (let ((handler (gethash signo *signal-handlers*)))
+      (when (functionp handler)
+        (handler-case (funcall handler signo)
+          (error (e)
+            (warn "signal handler for ~D failed: ~A" signo e))))))
+
+  (defun %ccl-ensure-watcher (signo)
+    (unless (gethash signo *ccl-watchers*)
+      (setf (gethash signo *ccl-watchers*)
+            (ccl:process-run-function
+             (format nil "signal ~D watcher" signo)
+             (lambda ()
+               (loop (when (ccl::%timed-wait-for-signal signo 3600 0)
+                       (%ccl-dispatch signo))))))))
+
+  (defun %ccl-install (signo handler)
+    (unless (zerop (%ccl-sigaction signo (ccl:%null-ptr) (ccl:%null-ptr)))
+      (error "invalid signal number ~D" signo))
+    (if (member handler '(:default :ignore))
+        ;; SIG_DFL = 0, SIG_IGN = 1 on every Unix.
+        (ccl:external-call "signal" :int signo
+                                    :address (ccl:%int-to-ptr (if (eq handler :ignore) 1 0))
+                                    :address)
+        (let ((saved (gethash signo *ccl-kernel-actions*)))
+          (if saved
+              (%ccl-sigaction signo saved (ccl:%null-ptr))
+              (multiple-value-bind (ok err) (ccl::%timed-wait-for-signal signo 0 0)
+                (when (and (not ok) (eql err +einval+))
+                  (error "CCL keeps signal ~D for itself" signo))
+                (let ((blob (ccl:external-call "calloc" :unsigned-long 1
+                                                        :unsigned-long +ccl-sigaction-bytes+
+                                                        :address)))
+                  (%ccl-sigaction signo (ccl:%null-ptr) blob)
+                  (setf (gethash signo *ccl-kernel-actions*) blob))))
+          (%ccl-ensure-watcher signo)))))
+
+#+abcl
+(progn
+  (defun %jvm-signal-for (signo)
+    (let ((name (signal-name signo)))
+      (unless name
+        (error "no JVM name for signal ~D" signo))
+      (%jvm-signal name)))
+
+  (defun %abcl-install (signo handler)
+    (java:jstatic "handle" "sun.misc.Signal" (%jvm-signal-for signo)
+                  (cond
+                    ((eq handler :default) (java:jfield "sun.misc.SignalHandler" "SIG_DFL"))
+                    ((eq handler :ignore) (java:jfield "sun.misc.SignalHandler" "SIG_IGN"))
+                    (t (java:jinterface-implementation
+                        "sun.misc.SignalHandler" "handle"
+                        (lambda (sig)
+                          (declare (ignore sig))
+                          (funcall handler signo)))))))
+
+  (defun %abcl-raise (signo)
+    ;; The JVM refuses to raise a signal set to SIG_IGN ("Unhandled signal"):
+    ;; an ignored signal does nothing, so do nothing.
+    (unless (eq :ignore (gethash signo *signal-handlers*))
+      (handler-case (java:jstatic "raise" "sun.misc.Signal" (%jvm-signal-for signo))
+        (error (e)
+          (error 'process-signal-error
+                 :signum signo
+                 :cause e
+                 :message (format nil "cannot raise signal ~D: ~A" signo e)))))))
+
+(defun %native-install (signo handler)
+  "Install HANDLER (:DEFAULT, :IGNORE or a function of signum) for SIGNO.
+   Any failure is a PROCESS-SIGNAL-ERROR with the cause."
+  (handler-case
+      (progn
+        #+ecl (%ecl-install signo handler)
+        #+ccl (%ccl-install signo handler)
+        #+abcl (%abcl-install signo handler)
+        #-(or ecl ccl abcl) (%enable-interrupt signo handler))
+    (process-signal-error (e) (error e))
+    (error (e)
+      (error 'process-signal-error
+             :signum signo
+             :cause e
+             :message (format nil "cannot install a handler for signal ~D: ~A" signo e)))))
+
+(defun signals-supported-p ()
+  "T when SET-SIGNAL can install handlers in this image: SBCL, ECL, CCL and
+   ABCL on Unix, any Lisp on Windows (in-process). Elsewhere SET-SIGNAL
+   signals PROCESS-SIGNAL-ERROR; SIGNAL-NUMBER still works."
+  (cond
+    ((%windows-p) t)
+    #+(or ecl ccl) (t t)
+    #+abcl (t (and (ignore-errors (java:jclass "sun.misc.Signal")) t))
+    (t (and (%sbcl-fbound :sb-sys "ENABLE-INTERRUPT") t))))
+
 (defun set-signal (name handler)
   "Install HANDLER for NAME. HANDLER is :DEFAULT, :IGNORE, or a function of signum.
    :KILL and :STOP cannot be caught."
@@ -152,11 +334,7 @@
     ;; 0.4.2 (#12): install first, record after. A rejected install leaves
     ;; the registry as it was. Windows has no native install: record only.
     (unless (%windows-p)
-      (%enable-interrupt signo
-                         (cond
-                           ((eq handler :default) :default)
-                           ((eq handler :ignore) :ignore)
-                           (t (%wrap-handler handler)))))
+      (%native-install signo handler))
     (setf (gethash signo *signal-handlers*) handler)
     handler))
 
