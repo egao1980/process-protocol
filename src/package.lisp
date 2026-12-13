@@ -63,6 +63,7 @@
            #:+signal-mapped-exception-mask+
            #:exception-ports
            #:inherited-exception-ports
-           #:reset-inherited-exception-ports))
+           #:reset-inherited-exception-ports
+           #:signals-supported-p))
 
 (in-package #:process-protocol)
