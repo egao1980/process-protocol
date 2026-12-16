@@ -64,6 +64,12 @@
            #:exception-ports
            #:inherited-exception-ports
            #:reset-inherited-exception-ports
-           #:signals-supported-p))
+           #:signals-supported-p
+           #:add-exit-hook
+           #:remove-exit-hook
+           #:exit-hooks
+           #:exit-hooks-supported-p
+           #:user-interrupt
+           #:user-interrupt-supported-p))
 
 (in-package #:process-protocol)
