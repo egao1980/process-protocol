@@ -106,15 +106,24 @@
 (deftest failed-install-keeps-previous-handler
   (when (and (process-protocol:signals-supported-p)
              (not (or (find :win32 *features*) (find :windows *features*))))
-    (let ((bad 100000))
-      (ok (signals (process-protocol:set-signal bad :ignore) 'error))
-      (ok (eq :default (process-protocol:get-signal bad)))
+    (dolist (bad (list -1 0 100000 (ash 1 64)))
+      (dolist (handler (list :ignore #'identity))
+        (ok (signals (process-protocol:set-signal bad handler)
+                     'process-protocol:process-signal-error))
+        (ok (eq :default (process-protocol:get-signal bad)))))))
+
+(deftest numeric-signal-preserves-handler
+  (when (process-protocol:signals-supported-p)
+    (let* ((number (process-protocol:signal-number :term))
+           (previous (process-protocol:get-signal number)))
       (unwind-protect
            (progn
-             (setf (gethash bad process-protocol::*signal-handlers*) :ignore)
-             (ok (signals (process-protocol:set-signal bad (lambda (n) n)) 'error))
-             (ok (eq :ignore (process-protocol:get-signal bad))))
-        (remhash bad process-protocol::*signal-handlers*)))))
+             (process-protocol:set-signal number :ignore)
+             (ok (eq :ignore (process-protocol:get-signal :term)))
+             (ok (signals (process-protocol:set-signal number :invalid)
+                          'process-protocol:process-signal-error))
+             (ok (eq :ignore (process-protocol:get-signal number))))
+        (process-protocol:set-signal number previous)))))
 
 (deftest unsupported-lisp-refuses-install
   (unless (process-protocol:signals-supported-p)

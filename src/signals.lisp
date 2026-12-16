@@ -295,6 +295,19 @@
 (defun %native-install (signo handler)
   "Install HANDLER (:DEFAULT, :IGNORE or a function of signum) for SIGNO.
    Any failure is a PROCESS-SIGNAL-ERROR with the cause."
+  ;; Guard the C int boundary before any native conversion. SBCL's
+  ;; ENABLE-INTERRUPT can silently accept an invalid number on Darwin.
+  ;; Query sigaction without reading or changing the disposition, so
+  ;; valid signals outside our table of keyword names still work.
+  (unless (and (typep signo '(integer 1 #x7fffffff))
+               #+(and sbcl unix)
+               (let ((null (sb-sys:int-sap 0)))
+                 (zerop (sb-alien:alien-funcall
+                         (sb-alien:extern-alien "sigaction"
+                                                (sb-alien:function sb-alien:int sb-alien:int (* t) (* t)))
+                         signo null null))))
+    (error 'process-signal-error :signum signo
+                                 :message (format nil "invalid signal number ~D" signo)))
   (handler-case
       (progn
         #+ecl (%ecl-install signo handler)
