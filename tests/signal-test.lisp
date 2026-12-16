@@ -24,6 +24,63 @@
          (ok (eql 30 (n :usr1)))
          (ok (eql 20 (n :chld))))))))
 
+;;; #27: job control and the rest of POSIX.
+(deftest job-control-names
+  (unless (or (find :win32 *features*) (find :windows *features*))
+    (let ((names (process-protocol:valid-signals)))
+      (dolist (name '(:ttin :ttou :tstp :winch :urg :xcpu :xfsz :vtalrm :prof
+                      :sys :bus :io))
+        (ok (member name names) (format nil "~S named" name))))
+    (flet ((n (name) (process-protocol:signal-number name)))
+      (ok (eql 21 (n :ttin)))
+      (ok (eql 22 (n :ttou)))
+      (ok (eql 22 (n :sigttou)))
+      (ok (eql (n :io) (n :poll)))
+      (ok (eql (n :abrt) (n :sigiot)))
+      (cond
+        ((find :linux *features*)
+         (ok (eql 28 (n :winch)))
+         (ok (eql 29 (n :io)))
+         (ok (eql 31 (n :sys))))
+        ((or (find :darwin *features*) (find :freebsd *features*))
+         (ok (eql 28 (n :winch)))
+         (ok (eql 23 (n :io)))
+         (ok (eql 12 (n :sys))))))))
+
+(deftest names-round-trip
+  (dolist (name (process-protocol:valid-signals))
+    (let ((back (process-protocol:signal-name (process-protocol:signal-number name))))
+      (ok (eql (process-protocol:signal-number back)
+               (process-protocol:signal-number name))
+          (format nil "~S round-trips" name)))))
+
+(defun perl-signal-disposition (signal)
+  "What a perl child sees for SIGNAL (\"IGNORE\" when inherited ignored), or NIL."
+  (ignore-errors
+    (string-trim '(#\Space #\Newline #\Return)
+                 (uiop:run-program
+                  (list "perl" "-e" (format nil "print defined $SIG{~A} ? $SIG{~A} : q(DEFAULT)"
+                                            signal signal))
+                  :output :string))))
+
+(deftest ttou-ignore-reaches-child
+  (cond
+    ((or (find :win32 *features*) (find :windows *features*)
+         (not (process-protocol:signals-supported-p)))
+     (skip "no native signals"))
+    ((null (perl-signal-disposition "TTOU"))
+     (skip "no perl"))
+    (t
+     (let ((previous (process-protocol:get-signal :ttou)))
+       (unwind-protect
+            (progn
+              (process-protocol:set-signal :ttou :ignore)
+              (ok (eq :ignore (process-protocol:get-signal :ttou)))
+              (ok (equal "IGNORE" (perl-signal-disposition "TTOU"))))
+         (process-protocol:set-signal :ttou previous))
+       (ok (eq previous (process-protocol:get-signal :ttou)))
+       (ok (not (equal "IGNORE" (perl-signal-disposition "TTOU"))))))))
+
 (defun catchable-signal ()
   "First of the usual names this image lets us catch, or NIL.
    Lisps reserve some (ECL, CCL: USR1 and USR2)."

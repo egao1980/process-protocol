@@ -1,5 +1,5 @@
 (defsystem "process-protocol"
-  :version "0.8.0"
+  :version "0.9.0"
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"

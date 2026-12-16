@@ -11,7 +11,14 @@
     (:sigill . :ill) (:sigtrap . :trap) (:sigabrt . :abrt) (:sigfpe . :fpe)
     (:sigkill . :kill) (:sigsegv . :segv) (:sigpipe . :pipe) (:sigalrm . :alrm)
     (:sigusr1 . :usr1) (:sigusr2 . :usr2) (:sigchld . :chld) (:sigcont . :cont)
-    (:sigstop . :stop) (:sigtstp . :tstp) (:sigbreak . :break)))
+    (:sigstop . :stop) (:sigtstp . :tstp) (:sigbreak . :break)
+    ;; #27: the rest of POSIX / XSI, plus OS extras.
+    (:sigbus . :bus) (:sigsys . :sys) (:sigurg . :urg) (:sigttin . :ttin)
+    (:sigttou . :ttou) (:sigio . :io) (:sigxcpu . :xcpu) (:sigxfsz . :xfsz)
+    (:sigvtalrm . :vtalrm) (:sigprof . :prof) (:sigwinch . :winch)
+    (:sigemt . :emt) (:siginfo . :info) (:sigpwr . :pwr) (:sigstkflt . :stkflt)
+    ;; Same number as the canonical name: SIGPOLL = SIGIO, SIGIOT = SIGABRT.
+    (:poll . :io) (:sigpoll . :io) (:iot . :abrt) (:sigiot . :abrt)))
 
 (defparameter *windows-signal-numbers*
   '((:int . 2) (:ill . 4) (:fpe . 8) (:segv . 11)
@@ -21,14 +28,20 @@
 ;;; database, other Lisps). Linux: the generic layout (x86, ARM, RISC-V).
 (defparameter *linux-signal-numbers*
   '((:hup . 1) (:int . 2) (:quit . 3) (:ill . 4) (:trap . 5) (:abrt . 6)
-    (:fpe . 8) (:kill . 9) (:usr1 . 10) (:segv . 11) (:usr2 . 12) (:pipe . 13)
-    (:alrm . 14) (:term . 15) (:chld . 17) (:cont . 18) (:stop . 19) (:tstp . 20)))
+    (:bus . 7) (:fpe . 8) (:kill . 9) (:usr1 . 10) (:segv . 11) (:usr2 . 12)
+    (:pipe . 13) (:alrm . 14) (:term . 15) (:stkflt . 16) (:chld . 17)
+    (:cont . 18) (:stop . 19) (:tstp . 20) (:ttin . 21) (:ttou . 22) (:urg . 23)
+    (:xcpu . 24) (:xfsz . 25) (:vtalrm . 26) (:prof . 27) (:winch . 28)
+    (:io . 29) (:pwr . 30) (:sys . 31)))
 
 ;;; Darwin and the BSDs.
 (defparameter *bsd-signal-numbers*
   '((:hup . 1) (:int . 2) (:quit . 3) (:ill . 4) (:trap . 5) (:abrt . 6)
-    (:fpe . 8) (:kill . 9) (:segv . 11) (:pipe . 13) (:alrm . 14) (:term . 15)
-    (:stop . 17) (:tstp . 18) (:cont . 19) (:chld . 20) (:usr1 . 30) (:usr2 . 31)))
+    (:emt . 7) (:fpe . 8) (:kill . 9) (:bus . 10) (:segv . 11) (:sys . 12)
+    (:pipe . 13) (:alrm . 14) (:term . 15) (:urg . 16) (:stop . 17) (:tstp . 18)
+    (:cont . 19) (:chld . 20) (:ttin . 21) (:ttou . 22) (:io . 23) (:xcpu . 24)
+    (:xfsz . 25) (:vtalrm . 26) (:prof . 27) (:winch . 28) (:info . 29)
+    (:usr1 . 30) (:usr2 . 31)))
 
 (defparameter *uncatchable-signals* '(:kill :stop))
 
@@ -91,7 +104,9 @@
 
 (defun %build-signal-table ()
   (let ((names '(:hup :int :quit :ill :trap :abrt :fpe :kill :segv :pipe
-                 :alrm :term :usr1 :usr2 :chld :cont :stop :tstp :break))
+                 :alrm :term :usr1 :usr2 :chld :cont :stop :tstp :break
+                 :ttin :ttou :bus :sys :urg :io :xcpu :xfsz :vtalrm :prof
+                 :winch :emt :info :pwr :stkflt))
         (table (make-hash-table :test #'eq))
         (by-number (make-hash-table :test #'eql)))
     (dolist (name names)
@@ -100,8 +115,10 @@
                        (cdr (assoc name *windows-signal-numbers* :test #'eq))
                        (%os-signal-number name)))))
         (when (integerp n)
-          (setf (gethash name table) n
-                (gethash n by-number) name))))
+          (setf (gethash name table) n)
+          ;; First name wins a shared number.
+          (unless (gethash n by-number)
+            (setf (gethash n by-number) name)))))
     (values table by-number)))
 
 (defun %ensure-signal-table ()

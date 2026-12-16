@@ -92,6 +92,15 @@ ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environm
 - `signals-supported-p` → `T` when `set-signal` can install handlers here. Elsewhere `set-signal` signals `process-signal-error`.
 - Lisps keep some signals for themselves (ECL: `:usr1`; CCL: `:usr1` and `:usr2`; the JVM: `:quit`). `set-signal` refuses them with `process-signal-error`.
 
+## More signal names (0.9.0)
+
+- Job control and the rest of POSIX: `:ttin` `:ttou` `:tstp` `:winch` `:urg` `:xcpu` `:xfsz` `:vtalrm` `:prof` `:sys` `:bus` `:io`; OS extras where they exist (`:emt` `:info` on Darwin/BSD, `:pwr` `:stkflt` on Linux). Each has a `:sig…` alias; `:poll` = `:io`, `:iot` = `:abrt`.
+- Numbers come from the image first (SBCL `sb-unix`, ECL `ext:+SIG…+`, CCL interface database, the JVM); the Linux / BSD tables fill the rest. A name the OS lacks is not in `valid-signals`.
+
+```lisp
+(stack-process:set-signal :ttou :ignore)   ; children inherit SIG_IGN
+```
+
 ## Exit hooks and Ctrl-C (0.8.0)
 
 ```lisp
