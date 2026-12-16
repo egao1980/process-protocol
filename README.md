@@ -92,6 +92,18 @@ ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environm
 - `signals-supported-p` → `T` when `set-signal` can install handlers here. Elsewhere `set-signal` signals `process-signal-error`.
 - Lisps keep some signals for themselves (ECL: `:usr1`; CCL: `:usr1` and `:usr2`; the JVM: `:quit`). `set-signal` refuses them with `process-signal-error`.
 
+## Exit hooks and Ctrl-C (0.8.0)
+
+```lisp
+(stack-process:add-exit-hook 'shutdown-io-groups)   ; runs at uiop:quit / normal exit
+(handler-case (serve)
+  (stack-process:user-interrupt () (stop-server)))  ; Ctrl-C (SIGINT) in the main thread
+```
+
+- `add-exit-hook` / `remove-exit-hook` / `exit-hooks` / `exit-hooks-supported-p`: one list, newest first, `eql` duplicates ignored, each hook runs once. A failing hook prints one line on `*error-output*`; the others still run and the exit code stays. Not run on an abort exit. SBCL `sb-ext:*exit-hooks*`, CCL `ccl:*lisp-cleanup-functions*`, ECL `si:*exit-hooks*`, ABCL a JVM shutdown hook.
+- `user-interrupt` (type) / `user-interrupt-supported-p`: signalled inside a `continue` restart that resumes the interrupted code. SBCL `sb-sys:interactive-interrupt`, CCL `ccl:interrupt-signal-condition` (via `ccl:*break-hook*`), ECL `ext:interactive-interrupt`, ABCL a process-protocol condition. Unhandled: as before (ABCL exits 130).
+- SBCL and ABCL: loading the system installs a SIGINT handler that hands Ctrl-C to the main thread; `set-signal :int` replaces it.
+
 ## Inherited Mach exception ports (0.6.0)
 
 macOS: a parent with an in-process crash reporter (Zed) hands its Mach exception port to the processes it starts. That port swallows SBCL's `brk` traps and the image spins ([lisp-mcp#27](https://github.com/egao1980/lisp-mcp/issues/27)). Call `reset-inherited-exception-ports` first thing in `main`; children inherit the cleared ports.

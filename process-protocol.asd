@@ -1,5 +1,5 @@
 (defsystem "process-protocol"
-  :version "0.7.1"
+  :version "0.8.0"
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -13,7 +13,8 @@
                (:file "environment")
                (:file "protocol")
                (:file "signals")
-               (:file "exception-ports"))
+               (:file "exception-ports")
+               (:file "exit"))
   :in-order-to ((test-op (test-op "process-protocol/tests"))))
 
 (defsystem "process-protocol/tests"
