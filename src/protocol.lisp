@@ -19,7 +19,7 @@
 (defgeneric backend-run (backend command &key input output error-output error
                                            directory env env-mode timeout
                                            discard-stderr shell external-format
-                                           process-group output-limit)
+                                           process-group &allow-other-keys)
   (:documentation "Sync run. → (values exit-code stdout stderr truncated).
 COMMAND is a list of strings (preferred) or a string with :SHELL T. A list
 with :SHELL T signals PROCESS-ERROR: joining it into one shell line would let
@@ -51,7 +51,12 @@ bounded; pair it with TIMEOUT to bound the time. :STRING capture decodes the
 kept bytes leniently at the cut (a split character is dropped).
 TRUNCATED (fourth value): NIL, or a list of :OUTPUT and / or :ERROR-OUTPUT
 for the streams that were cut. BACKEND-SUPPORTS-P :OUTPUT-LIMIT tells whether a
-backend honours OUTPUT-LIMIT."))
+backend honours OUTPUT-LIMIT.
+
+The lambda list names the 0.9 keywords and &ALLOW-OTHER-KEYS. Keywords added
+later (OUTPUT-LIMIT) are not named there, so a 0.9 method stays congruent and an
+image that holds one can load this version (ECL refuses non-congruent methods).
+Such a method ignores OUTPUT-LIMIT; its backend does not claim :OUTPUT-LIMIT."))
 
 (defgeneric backend-launch (backend command &key input output error-output error
                                                  directory env env-mode shell
