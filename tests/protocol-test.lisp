@@ -13,12 +13,13 @@
 (defmethod process-protocol:backend-run
     ((b recording-backend) command &rest keys
      &key input output error-output error directory env env-mode timeout
-       discard-stderr shell external-format process-group)
+       discard-stderr shell external-format process-group output-limit)
   (declare (ignore input output error-output error directory env env-mode timeout
-                   discard-stderr shell external-format process-group))
+                   discard-stderr shell external-format process-group output-limit))
   (push (cons command keys) (backend-calls b))
   (values 0 (make-array 0 :element-type '(unsigned-byte 8))
-          (make-array 0 :element-type '(unsigned-byte 8))))
+          (make-array 0 :element-type '(unsigned-byte 8))
+          nil))
 
 (defmethod process-protocol:backend-launch
     ((b recording-backend) command &rest keys
@@ -40,6 +41,13 @@
       (ok (= 2 (getf (cdr call) :timeout)))
       (ng (getf (cdr call) :backend)))))
 
+(deftest run-forwards-output-limit
+  (let ((b (make-instance 'recording-backend)))
+    (process-protocol:run '("x") :backend b :output-limit 1024)
+    (ok (= 1024 (getf (cdr (first (backend-calls b))) :output-limit)))
+    (ng (process-protocol:supports-p :output-limit :backend b)
+        "a backend that does not say so does not honour :output-limit")))
+
 (deftest launch-forwards-element-type
   (let ((b (make-instance 'recording-backend)))
     (process-protocol:launch '("cat") :backend b :element-type :octets)
@@ -55,7 +63,33 @@
     (ok (equal '("sleep" "10") (process-protocol:process-error-command c)))
     (ok (= 1 (process-protocol:process-timeout-error-timeout c)))
     (ok (eq h (process-protocol:process-timeout-error-process c)))
-    (ok (search "sleep 10" (princ-to-string c)))))
+    (ok (search "sleep" (princ-to-string c)))))
+
+;;; Reports name the program only: arguments may hold tokens (#29).
+
+(deftest timeout-report-hides-arguments
+  (let* ((command '("sh" "-c" "sleep 5" "--token=SECRET123"))
+         (c (make-condition 'process-protocol:process-timeout-error
+                            :command command :timeout 0.3))
+         (text (princ-to-string c)))
+    (ok (search "sh" text))
+    (ng (search "SECRET123" text))
+    (ng (search "sleep 5" text))
+    (ok (equal command (process-protocol:process-error-command c))
+        "the full command stays in the slot")))
+
+(deftest timeout-report-string-command
+  (let ((text (princ-to-string (make-condition 'process-protocol:process-timeout-error
+                                               :command "curl -H 'Authorization: SECRET123' x"
+                                               :timeout 1))))
+    (ok (search "curl" text))
+    (ng (search "SECRET123" text))))
+
+(deftest group-report-hides-arguments
+  (let ((text (princ-to-string (make-condition 'process-protocol:process-group-error
+                                               :command '("tool" "--password=SECRET123")))))
+    (ok (search "tool" text))
+    (ng (search "SECRET123" text))))
 
 (deftest error-cause-slot
   (let* ((cause (make-condition 'simple-error :format-control "boom" :format-arguments '()))

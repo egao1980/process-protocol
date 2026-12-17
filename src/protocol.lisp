@@ -17,11 +17,13 @@
              :message "*process-backend* is nil — load process-backend-uiop")))
 
 (defgeneric backend-run (backend command &key input output error-output error
-                                              directory env env-mode timeout
-                                              discard-stderr shell external-format
-                                              process-group)
-  (:documentation "Sync run. → (values exit-code stdout stderr).
-COMMAND is a list of strings (preferred) or a string with :SHELL T.
+                                           directory env env-mode timeout
+                                           discard-stderr shell external-format
+                                           process-group output-limit)
+  (:documentation "Sync run. → (values exit-code stdout stderr truncated).
+COMMAND is a list of strings (preferred) or a string with :SHELL T. A list
+with :SHELL T signals PROCESS-ERROR: joining it into one shell line would let
+shell syntax inside an element run (egao1980/process-backend-uiop#39).
 
 INPUT: NIL (no input), a string (encoded with EXTERNAL-FORMAT), an octet
 vector (written as is), a pathname (the file), or an input stream (copied).
@@ -39,7 +41,17 @@ TIMEOUT: seconds (real) or NIL. When it expires the backend signals
 PROCESS-TIMEOUT-ERROR (command, timeout, process handle) with a CONTINUE
 restart that waits another TIMEOUT seconds. Leaving BACKEND-RUN any other way
 kills the child (the whole process tree with :PROCESS-GROUP T\).
-PROCESS-GROUP: as BACKEND-LAUNCH."))
+PROCESS-GROUP: as BACKEND-LAUNCH.
+OUTPUT-LIMIT: NIL (default, no limit) or a non-negative integer: at most that
+many bytes are kept per captured stream (before decoding). Past it the backend
+stops reading that stream and closes its end of the pipe, so the child gets
+SIGPIPE / EPIPE on its next write (as with `| head -c N`); a backend that
+captures through files keeps only the first OUTPUT-LIMIT bytes. Memory stays
+bounded; pair it with TIMEOUT to bound the time. :STRING capture decodes the
+kept bytes leniently at the cut (a split character is dropped).
+TRUNCATED (fourth value): NIL, or a list of :OUTPUT and / or :ERROR-OUTPUT
+for the streams that were cut. BACKEND-SUPPORTS-P :OUTPUT-LIMIT tells whether a
+backend honours OUTPUT-LIMIT."))
 
 (defgeneric backend-launch (backend command &key input output error-output error
                                                  directory env env-mode shell
@@ -82,7 +94,9 @@ object assigned at launch reaches every descendant, also after the child
 exited (process-backend-uiop on SBCL); taskkill /T /F /PID walks parent pids
 at kill time and misses descendants whose parent already exited, which
 includes programs exec'd by an MSYS / Cygwin shell. Killing an exited process
-is not an error."))
+is not an error, and signals nothing: once the child is reaped its pid may
+belong to another process. TREE T after the child was reaped signals the group
+only when it still had members at the reap (egao1980/process-backend-uiop#40)."))
 
 (defgeneric process-alive-p (handle))
 
@@ -110,7 +124,8 @@ when the backend cannot tell (BACKEND-SUPPORTS-P :PID is NIL). On Unix with
 implementation / platform. Unknown capabilities are NIL. Defined:
   :PROCESS-GROUP  LAUNCH / RUN accept :PROCESS-GROUP T and KILL :TREE T stops
                   the descendants (see PROCESS-KILL).
-  :PID            PROCESS-PID returns the OS pid.")
+  :PID            PROCESS-PID returns the OS pid.
+  :OUTPUT-LIMIT   RUN honours :OUTPUT-LIMIT (see BACKEND-RUN).")
   (:method ((backend process-backend) capability)
     (declare (ignore capability))
     nil))
