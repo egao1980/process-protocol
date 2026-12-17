@@ -66,6 +66,76 @@
       "the extra keyword is accepted and ignored")
   (ng (process-protocol:supports-p :output-limit :backend (make-instance 'old-shape-backend))))
 
+;;; Backend generics: the method lambda lists published backends use today.
+;;; Rule (README, "Backend authors"): a release never adds a required argument
+;;; or names a new keyword in a backend generic; new keywords are passed through
+;;; &ALLOW-OTHER-KEYS and announced with BACKEND-SUPPORTS-P. Each row below
+;;; must keep loading as a method, and must accept a keyword added later.
+
+(defclass frozen-backend (process-protocol:process-backend) ())
+(defclass frozen-handle (process-protocol:process-handle) ())
+
+(defparameter *backend-generic-shapes*
+  ;; (generic specialised-args method-lambda-list-tail call-args)
+  '((process-protocol:backend-run ((b frozen-backend) command)
+                                  (&key input output error-output error directory env env-mode timeout
+                                        discard-stderr shell external-format process-group)
+                                  (backend ("x")))
+    (process-protocol:backend-launch ((b frozen-backend) command)
+                                     (&key input output error-output error directory env env-mode shell
+                                           element-type external-format process-group)
+                                     (backend ("x")))
+    (process-protocol:process-wait ((h frozen-handle)) (&key timeout) (handle))
+    (process-protocol:process-kill ((h frozen-handle)) (&key force tree) (handle))
+    (process-protocol:process-alive-p ((h frozen-handle)) () (handle))
+    (process-protocol:process-stdin ((h frozen-handle)) () (handle))
+    (process-protocol:process-stdout ((h frozen-handle)) () (handle))
+    (process-protocol:process-stderr ((h frozen-handle)) () (handle))
+    (process-protocol:process-exit-code ((h frozen-handle)) () (handle))
+    (process-protocol:process-pid ((h frozen-handle)) () (handle))
+    (process-protocol:backend-supports-p ((b frozen-backend) capability) ()
+                                         (backend :pid))))
+
+(defparameter *not-backend-generics*
+  ;; Condition slot readers: generic, but not implemented by backends.
+  '(process-protocol:environment-unsupported-error-name
+    process-protocol:environment-unsupported-error-operation
+    process-protocol:environment-unsupported-error-reason
+    process-protocol:process-error-cause
+    process-protocol:process-error-command
+    process-protocol:process-error-message
+    process-protocol:process-group-error-process
+    process-protocol:process-signal-error-signum
+    process-protocol:process-timeout-error-process
+    process-protocol:process-timeout-error-timeout))
+
+(deftest every-exported-generic-has-a-frozen-shape
+  (do-external-symbols (s :process-protocol)
+    (when (and (fboundp s) (typep (fdefinition s) 'generic-function))
+      (ok (or (assoc s *backend-generic-shapes*) (member s *not-backend-generics*))
+          (format nil "~s: add its method lambda list to *backend-generic-shapes*" s)))))
+
+(deftest published-backend-method-shapes-load
+  (let ((backend (make-instance 'frozen-backend))
+        (handle (make-instance 'frozen-handle)))
+    (loop for (generic args tail call) in *backend-generic-shapes*
+          for vars = (append (mapcar (lambda (a) (if (consp a) (first a) a)) args)
+                             (remove-if (lambda (x) (member x lambda-list-keywords))
+                                        tail))
+          do (ok (handler-case
+                     (eval `(defmethod ,generic ,(append args tail)
+                              (declare (ignore ,@vars))
+                              :frozen))
+                   (error (e) (format t "~&~s: ~a~%" generic e) nil))
+                 (format nil "~s: a method with the published lambda list loads" generic))
+             (let ((call (sublis (list (cons 'backend backend) (cons 'handle handle)) call)))
+               (ok (eq :frozen (apply generic call))
+                   (format nil "~s: the method runs" generic))
+               (when (member '&key tail)
+                 (ok (eq :frozen (ignore-errors
+                                   (apply generic (append call '(:key-from-a-later-release 1)))))
+                     (format nil "~s: a keyword added later reaches the old method" generic)))))))
+
 (deftest launch-forwards-element-type
   (let ((b (make-instance 'recording-backend)))
     (process-protocol:launch '("cat") :backend b :element-type :octets)
