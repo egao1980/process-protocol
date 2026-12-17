@@ -12,6 +12,19 @@
                      (and (null (process-error-message c))
                           (process-error-cause c))))))
 
+(defun %command-program (command)
+  "The program name of COMMAND (a list's first element; for a string, its first
+word) for condition reports. Arguments are left out: they may hold tokens
+(egao1980/process-protocol#29). The full command stays in the COMMAND slot."
+  (let ((program (if (consp command) (first command) command)))
+    (when program
+      (let ((text (princ-to-string program)))
+        (if (consp command)
+            text
+            (subseq text 0 (or (position-if (lambda (ch) (member ch '(#\Space #\Tab #\Newline)))
+                                            text)
+                               (length text))))))))
+
 (define-condition process-timeout-error (process-error)
   ((timeout :initarg :timeout :reader process-timeout-error-timeout :initform nil
             :documentation "The timeout in seconds that expired.")
@@ -21,10 +34,9 @@
 Backends establish a CONTINUE restart that waits another TIMEOUT seconds.
 BACKEND-RUN kills the child when control leaves it without that restart.")
   (:report (lambda (c s)
-             (format s "process timed out after ~a s~@[: ~{~a~^ ~}~]"
+             (format s "process timed out after ~a s~@[: ~a~]"
                      (process-timeout-error-timeout c)
-                     (let ((cmd (process-error-command c)))
-                       (if (listp cmd) cmd (list cmd)))))))
+                     (%command-program (process-error-command c))))))
 
 (define-condition process-signal-error (process-error)
   ((signum :initarg :signum :reader process-signal-error-signum :initform nil))
@@ -39,11 +51,10 @@ not launched with :PROCESS-GROUP T (backends offer a CONTINUE restart that kills
 the direct child only), or :PROCESS-GROUP T on a backend / platform / option
 combination that cannot start the child in its own group.")
   (:report (lambda (c s)
-             (format s "process group error~@[: ~a~]~@[ (~{~a~^ ~})~]"
+             (format s "process group error~@[: ~a~]~@[ (~a)~]"
                      (or (process-error-message c)
                          "the process does not lead its own process group")
-                     (let ((cmd (process-error-command c)))
-                       (if (listp cmd) cmd (list cmd)))))))
+                     (%command-program (process-error-command c))))))
 
 (define-condition environment-unsupported-error (process-error)
   ((name :initarg :name :reader environment-unsupported-error-name :initform nil

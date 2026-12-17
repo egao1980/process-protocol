@@ -30,8 +30,10 @@ RPC framing is **not** here — see [`rpc-protocol`](https://github.com/egao1980
 | `:input` (`run`) | String (encoded with `:external-format`), octet vector (as is), pathname, or input stream. |
 | `:element-type` (`launch`) | `character` (default) or `:octets` — pipe streams take `read-byte` / `read-sequence` / `write-sequence` on octet vectors. |
 | `:timeout` (`run`, `wait`) | Seconds. Expiry signals `process-timeout-error` (`process-error-command`, `process-timeout-error-timeout`, `process-timeout-error-process`) with a `continue` restart that waits another `:timeout` seconds. `run` kills the child when control leaves it any other way; `wait` leaves it alive. |
+| `:output-limit` (`run`, 0.10.0) | Bytes kept per captured stream, or `nil` (default, no limit). Past it the backend closes its end of the pipe: the child gets SIGPIPE / EPIPE, as with `| head -c N`. The fourth value of `run` lists the streams that were cut (`:output`, `:error-output`), or `nil`. `supports-p :output-limit` tells whether a backend honours it. |
+| `:shell t` (`run`, `launch`) | The command must be a string. A list with `:shell t` signals `process-error` (0.10.0): joining it would let shell syntax inside an element run. |
 
-Backend failures are `process-error`; a wrapped implementation condition is in `process-error-cause`.
+Backend failures are `process-error`; a wrapped implementation condition is in `process-error-cause`. Condition reports name the program only, never its arguments (they may hold tokens); the full command is in `process-error-command`.
 
 ```lisp
 (stack-process:run '("git" "cat-file" "blob" "HEAD:logo.png")
@@ -62,12 +64,13 @@ Backend failures are `process-error`; a wrapped implementation condition is in `
 | `:process-group t` (`launch`, `run`) | Start the child so a tree kill reaches its descendants. Unix: the child leads a new process group. Default `nil` keeps the 0.3 behaviour. A backend that cannot honour it signals `process-group-error` instead of launching a lone child. |
 | `kill h :tree t` | Stop the child and its descendants. Unix: `killpg` on the child's group (SIGTERM, or SIGKILL with `:force t`) — reaches grandchildren even after the shell exited; a descendant that left the group (`setsid`, a pty) is not reached. Windows: always forced. A job object assigned at launch reaches every descendant, also after the child exited (`process-backend-uiop` on SBCL). `taskkill /T /F /PID` (the fallback) walks parent pids at kill time and misses orphans whose parent already exited, which includes programs exec'd by an MSYS / Cygwin shell such as Git for Windows `sh`. On a handle launched without `:process-group t`: `process-group-error` with a `continue` restart that kills the direct child only. |
 | `pid h` / `process-pid` | OS pid of the direct child (positive integer), or `nil` if the backend cannot tell. |
-| `supports-p cap` / `backend-supports-p` | Capability query: `:process-group`, `:pid`. Unknown capabilities are `nil`. |
+| `supports-p cap` / `backend-supports-p` | Capability query: `:process-group`, `:pid`, `:output-limit`. Unknown capabilities are `nil`. |
 
 Windows job objects: UIOP / SBCL cannot create the child suspended, so the job is assigned right after `CreateProcess`; a grandchild started before that escapes it. The backend uses kernel32 through `sb-alien`, so no native library is needed (egao1980/process-backend-uiop#13).
 
 Backends written for 0.3 must add `process-group` to their `backend-run` / `backend-launch` methods and `tree` to `process-kill` (the generic lambda lists name them).
 
+Backends written for 0.9 must add `output-limit` to their `backend-run` methods (0.10.0).
 ## Own environment (0.5.0)
 
 UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) but cannot remove a variable. These do all three on SBCL, CCL, ECL, ABCL (and LispWorks), with no contrib:
