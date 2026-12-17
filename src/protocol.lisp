@@ -59,9 +59,9 @@ image that holds one can load this version (ECL refuses non-congruent methods).
 Such a method ignores OUTPUT-LIMIT; its backend does not claim :OUTPUT-LIMIT."))
 
 (defgeneric backend-launch (backend command &key input output error-output error
-                                                 directory env env-mode shell
-                                                 element-type external-format
-                                                 process-group)
+                                              directory env env-mode shell
+                                              element-type external-format
+                                              process-group &allow-other-keys)
   (:documentation "Async spawn → PROCESS-HANDLE.
 INPUT / OUTPUT / ERROR-OUTPUT: NIL → :STREAM (a pipe, see PROCESS-STDIN /
 PROCESS-STDOUT / PROCESS-STDERR), or a pathname, :OUTPUT (error-output only),
@@ -79,12 +79,12 @@ grandchildren such as the jobs of sh -c 'a & b'. A backend that cannot do this
 \(e.g. stdin inherited from a terminal), signals PROCESS-GROUP-ERROR instead of
 silently launching a lone child."))
 
-(defgeneric process-wait (handle &key timeout)
+(defgeneric process-wait (handle &key timeout &allow-other-keys)
   (:documentation "Block until exit. → exit-code.
 TIMEOUT seconds → PROCESS-TIMEOUT-ERROR with a CONTINUE restart that waits
 another TIMEOUT seconds. The child is not killed: the caller owns the handle."))
 
-(defgeneric process-kill (handle &key force tree)
+(defgeneric process-kill (handle &key force tree &allow-other-keys)
   (:documentation "Stop the process. → T.
 FORCE NIL asks politely (SIGTERM; Windows: taskkill without /F, which console
 programs ignore); FORCE T cannot be refused (SIGKILL / TerminateProcess).
@@ -130,7 +130,13 @@ implementation / platform. Unknown capabilities are NIL. Defined:
   :PROCESS-GROUP  LAUNCH / RUN accept :PROCESS-GROUP T and KILL :TREE T stops
                   the descendants (see PROCESS-KILL).
   :PID            PROCESS-PID returns the OS pid.
-  :OUTPUT-LIMIT   RUN honours :OUTPUT-LIMIT (see BACKEND-RUN).")
+  :OUTPUT-LIMIT   RUN honours :OUTPUT-LIMIT (see BACKEND-RUN).
+
+Rule for new options: the backend generics' lambda lists are frozen at
+0.10.1. Every one with &KEY ends in &ALLOW-OTHER-KEYS; a later keyword is not
+named there (that would make older backend methods non-congruent and stop
+them loading), it reaches older methods unused, and a backend that honours it
+says so with a capability here.")
   (:method ((backend process-backend) capability)
     (declare (ignore capability))
     nil))

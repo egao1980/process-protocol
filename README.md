@@ -71,6 +71,16 @@ Windows job objects: UIOP / SBCL cannot create the child suspended, so the job i
 Backends written for 0.3 must add `process-group` to their `backend-run` / `backend-launch` methods and `tree` to `process-kill` (the generic lambda lists name them).
 
 Backends written for 0.9 keep working: `backend-run` names only the 0.9 keywords plus `&allow-other-keys` (0.10.1), so their methods stay congruent and ignore `:output-limit`. A backend that honours it accepts `output-limit` and says so with `backend-supports-p :output-limit`.
+
+## Backend authors: lambda lists are frozen (0.10.2)
+
+A published backend must keep loading against every later release. A method whose lambda list does not accept every keyword the generic names is not congruent (CLHS 7.6.4): SBCL refuses to load it, ECL refuses to add it. 0.10.0 broke every 0.9 backend that way (#31).
+
+- The backend generics (`backend-run`, `backend-launch`, `process-wait`, `process-kill`, `process-alive-p`, `process-stdin` / `-stdout` / `-stderr`, `process-exit-code`, `process-pid`, `backend-supports-p`) keep their 0.10.1 lambda lists. Each one with `&key` ends in `&allow-other-keys` (0.10.2 added it to `backend-launch`, `process-wait`, `process-kill`).
+- A new option is never named in the `defgeneric` and never a new required argument. Callers pass it as a keyword; an older method gets it and ignores it.
+- A backend that honours the option names it in its method and says so with a new `backend-supports-p` capability (as `:output-limit`). Callers that depend on it check `supports-p` first.
+- `published-backend-method-shapes-load` (tests) keeps one method per generic with the published lambda list: it must load, run, and accept a keyword added later. A new exported generic gets a row there.
+
 ## Own environment (0.5.0)
 
 UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) but cannot remove a variable. These do all three on SBCL, CCL, ECL, ABCL (and LispWorks), with no contrib:
