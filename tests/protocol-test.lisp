@@ -48,6 +48,24 @@
     (ng (process-protocol:supports-p :output-limit :backend b)
         "a backend that does not say so does not honour :output-limit")))
 
+(defclass old-shape-backend (process-protocol:process-backend) ())
+
+(deftest old-backend-method-stays-congruent
+  ;; A backend written for 0.9 has no OUTPUT-LIMIT keyword. Its method must still
+  ;; be addable (ECL refuses non-congruent methods), and RUN still calls it.
+  (ok (eval '(defmethod process-protocol:backend-run
+              ((backend old-shape-backend) command
+               &key input output error-output error directory env env-mode timeout
+               discard-stderr shell external-format process-group)
+              (declare (ignore backend input output error-output error directory env
+                               env-mode timeout discard-stderr shell external-format
+                               process-group))
+              (values 0 (format nil "ran ~a" (first command)) ""))))
+  (ok (equal "ran x" (nth-value 1 (process-protocol:run '("x") :backend (make-instance 'old-shape-backend)
+                                                               :output-limit 10)))
+      "the extra keyword is accepted and ignored")
+  (ng (process-protocol:supports-p :output-limit :backend (make-instance 'old-shape-backend))))
+
 (deftest launch-forwards-element-type
   (let ((b (make-instance 'recording-backend)))
     (process-protocol:launch '("cat") :backend b :element-type :octets)

@@ -70,7 +70,7 @@ Windows job objects: UIOP / SBCL cannot create the child suspended, so the job i
 
 Backends written for 0.3 must add `process-group` to their `backend-run` / `backend-launch` methods and `tree` to `process-kill` (the generic lambda lists name them).
 
-Backends written for 0.9 must add `output-limit` to their `backend-run` methods (0.10.0).
+Backends written for 0.9 keep working: `backend-run` names only the 0.9 keywords plus `&allow-other-keys` (0.10.1), so their methods stay congruent and ignore `:output-limit`. A backend that honours it accepts `output-limit` and says so with `backend-supports-p :output-limit`.
 ## Own environment (0.5.0)
 
 UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) but cannot remove a variable. These do all three on SBCL, CCL, ECL, ABCL (and LispWorks), with no contrib:
