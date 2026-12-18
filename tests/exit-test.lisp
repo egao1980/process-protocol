@@ -51,7 +51,17 @@
         (list java "-cp" classpath "org.armedbear.lisp.Main"
               "--noinit" "--noinform" "--batch" "--load" script)
         (values nil "JVM or ABCL class path not found")))
-  #-(or sbcl ccl ecl abcl)
+  ;; Miser: the child gets this image's module directories, where REQUIRE
+  ;; finds ASDF.
+  #+miser
+  (let ((miser (%native-file (miser-sys:executable-pathname))))
+    (if miser
+        (list miser "-e" (with-standard-io-syntax
+                             (format nil "(setf miser-ext:*module-directories* '~S)"
+                                     miser-ext:*module-directories*))
+              "-l" script)
+        (values nil "Miser executable not found")))
+  #-(or sbcl ccl ecl abcl miser)
   (values nil (format nil "no child launcher for ~A" (lisp-implementation-type))))
 
 (defun %asd-file ()
@@ -136,9 +146,9 @@
 ;;; Exit hooks: the registry
 
 (deftest exit-hooks-supported-on-known-lisps
-  (if (%known-lisp-p)
+  (if (or (%known-lisp-p) (find :miser *features*))
       (ok (process-protocol:exit-hooks-supported-p))
-      (skip "not SBCL, CCL, ECL or ABCL")))
+      (skip "not SBCL, CCL, ECL, ABCL or Miser")))
 
 (deftest add-and-remove-exit-hook
   (let ((a (lambda () :a))
@@ -231,6 +241,10 @@
 ;;; User interrupt (Ctrl-C)
 
 (deftest user-interrupt-supported-on-known-lisps
+  #+miser
+  (ng (process-protocol:user-interrupt-supported-p)
+      "Miser: Ctrl-C is caught, but no CONTINUE while the handlers run")
+  #-miser
   (if (%known-lisp-p)
       (ok (process-protocol:user-interrupt-supported-p))
       (skip "not SBCL, CCL, ECL or ABCL")))
@@ -274,6 +288,12 @@
     (loop repeat 20 do (sleep 0.05))
     (mark (format nil \"resumed ~D\" seen))))
 (uiop:quit 0)"
+        #-miser
         (ok (eql 0 code) (format nil "exit code ~S~%~A" code output))
+        #-miser
         (ok (equal '("continue" "resumed 1") lines)
-            (format nil "CONTINUE resumes the interrupted code (got ~S)~%~A" lines output)))))
+            (format nil "CONTINUE resumes the interrupted code (got ~S)~%~A" lines output))
+        ;; Miser signals INTERACTIVE-INTERRUPT before it offers CONTINUE.
+        #+miser
+        (ok (equal '("no continue restart") lines)
+            (format nil "Miser: no CONTINUE in the handler (got ~S)~%~A" lines output)))))
