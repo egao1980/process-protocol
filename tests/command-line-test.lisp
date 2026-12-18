@@ -8,10 +8,10 @@
   (apply #'process-protocol:parse-command-line string keys))
 
 (defun posix (string &rest keys)
-  (apply #'pcl string :syntax :posix :resolve-program nil keys))
+  (apply #'pcl string :syntax :posix keys))
 
 (defun win (string &rest keys)
-  (apply #'pcl string :syntax :windows :resolve-program nil keys))
+  (apply #'pcl string :syntax :windows keys))
 
 (defun syntax-error-of (thunk)
   "The COMMAND-LINE-SYNTAX-ERROR THUNK signals, or NIL."
@@ -97,95 +97,52 @@
 
 (deftest default-syntax-follows-platform
   (let ((text "a\\\"b 'c d'"))
-    (ok (equal (pcl text :resolve-program nil)
-               (pcl text :resolve-program nil
-                         :syntax (if (process-protocol:windows-p) :windows :posix))))))
+    (ok (equal (pcl text)
+               (pcl text :syntax (if (process-protocol:windows-p) :windows :posix))))))
 
 (deftest bad-arguments
   (ok (signals (pcl 42) 'type-error))
   (ok (signals (pcl "a" :syntax :cmd) 'type-error)))
 
+;;; command-line-words: each word's text, its span in the input and whether it
+;;; was quoted (what cl-stack-pathlib's program search needs).
+
+(defun words (string syntax)
+  (process-protocol:command-line-words string :syntax syntax))
+
+(defun word-fields (string syntax)
+  (mapcar (lambda (w)
+            (list (process-protocol:command-line-word-text w)
+                  (process-protocol:command-line-word-start w)
+                  (process-protocol:command-line-word-end w)
+                  (and (process-protocol:command-line-word-quoted-p w) t)))
+          (words string syntax)))
+
+(deftest words-posix-spans
+  (ok (every (lambda (w) (typep w 'process-protocol:command-line-word))
+             (words "a b" :posix)))
+  (ok (equal '(("ab" 0 2 nil) ("c de" 4 10 t) ("f" 11 12 nil))
+             (word-fields "ab  'c d'e f" :posix))
+      "start at the word's first character, end after its last (quotes included)")
+  (ok (equal '(("a b" 0 4 t)) (word-fields "a\\ b" :posix)) "a backslash makes a word quoted")
+  (ok (null (words "  " :posix))))
+
+(deftest words-windows-spans
+  (ok (equal '(("C:\\Program" 0 10 nil) ("Files\\x" 11 18 nil) ("a b" 19 24 t))
+             (word-fields "C:\\Program Files\\x \"a b\"" :windows))
+      "backslashes not before a quote leave a word unquoted")
+  (ok (equal '(("a" 0 1 nil) ("b c" 2 6 t)) (word-fields "a \"b c" :windows))
+      "an open quote runs to the end"))
+
+(deftest words-agree-with-parse
+  (dolist (case '(("x 'y z' \"\"" :posix) ("a\\\\\"b c\" d" :windows) ("" :posix)))
+    (destructuring-bind (string syntax) case
+      (ok (equal (pcl string :syntax syntax)
+                 (mapcar #'process-protocol:command-line-word-text (words string syntax)))))))
+
+(deftest words-signal-like-parse
+  (let ((e (handler-case (progn (words "a 'b" :posix) nil)
+             (process-protocol:command-line-syntax-error (e) e))))
+    (ok (eql 2 (and e (process-protocol:command-line-syntax-error-position e))))))
+
 ;;; :resolve-program (CreateProcess search for an unquoted program path)
-
-(defvar *cmdline-root* nil)
-
-(defun cmdline-root ()
-  "A fresh temporary tree of files whose names hold spaces."
-  (or *cmdline-root*
-      (let ((root (merge-pathnames
-                   (format nil "pp-cmdline-~36R/" (random (expt 36 6) (make-random-state t)))
-                   (uiop:temporary-directory))))
-        (dolist (rel '("dir with space/prog.exe" "dir with space/plain.exe"
-                       "two  spaces/run.exe" "short" "short cut/tool.exe"))
-          (let ((path (merge-pathnames rel root)))
-            (ensure-directories-exist path)
-            (with-open-file (s path :direction :output :if-exists :supersede)
-              (write-line "x" s))))
-        (setf *cmdline-root* root))))
-
-(defun at (rel)
-  "REL under the fixture root, as text with forward slashes."
-  (concatenate 'string
-               (substitute #\/ #\\ (uiop:native-namestring (cmdline-root)))
-               rel))
-
-(defun resolve (string &rest keys)
-  (apply #'pcl string :syntax :posix :resolve-program t keys))
-
-(deftest resolve-program-with-spaces
-  (ok (equal (list (at "dir with space/prog.exe") "--flag" "x y")
-             (resolve (format nil "~A --flag 'x y'" (at "dir with space/prog.exe")))))
-  (ok (equal (list (at "two  spaces/run.exe") "a")
-             (resolve (format nil "~A a" (at "two  spaces/run.exe"))))
-      "the program keeps its own whitespace")
-  (ok (equal (list (at "dir with space/prog.exe"))
-             (resolve (at "dir with space/prog.exe")))))
-
-(deftest resolve-shortest-first
-  (ok (equal (list (at "short") "cut/tool.exe")
-             (resolve (at "short cut/tool.exe")))
-      "an existing shorter file wins, as in CreateProcess"))
-
-(deftest resolve-files-only
-  (let ((argv (resolve (at "dir with space"))))
-    (ok (equal '("with" "space") (last argv 2)) "a directory is not a program")))
-
-(deftest resolve-relative-to-directory
-  (ok (equal '("dir with space/prog.exe" "a")
-             (resolve "dir with space/prog.exe a" :directory (cmdline-root))))
-  (ok (equal '("dir" "with" "space/prog.exe" "a")
-             (let ((*default-pathname-defaults* (uiop:temporary-directory)))
-               (resolve "dir with space/prog.exe a")))
-      "without :directory, relative to *default-pathname-defaults*"))
-
-(deftest resolve-stops-at-quoted-words
-  (ok (equal (list (at "dir") "with" "space/prog.exe")
-             (resolve (format nil "'~A' with space/prog.exe" (at "dir"))))
-      "a quoted first word is never extended")
-  (ok (equal '("with" "space/prog.exe")
-             (last (resolve (format nil "~A with 'space'/prog.exe" (at "dir"))) 2))
-      "words from the first quoted one on are not candidates"))
-
-(deftest resolve-no-match-leaves-words
-  (ok (equal '("nosuch-cmdline-prog" "here" "x") (resolve "nosuch-cmdline-prog here x")))
-  (ok (equal '("echo" "*" "?" "[a]" "**/x") (resolve "echo * ? [a] **/x"))
-      "wildcard characters are names, never an error"))
-
-(deftest resolve-off
-  (ok (equal '("dir" "with" "space/prog.exe")
-             (last (pcl (at "dir with space/prog.exe") :syntax :posix :resolve-program nil) 3))))
-
-(deftest resolve-windows-exe-suffix
-  (if (process-protocol:windows-p)
-      (ok (equal (list (at "dir with space/plain") "arg")
-                 (resolve (format nil "~A arg" (at "dir with space/plain"))))
-          "on Windows a candidate also matches with .exe added; the text stays as written")
-      (ok (equal '("space/plain" "arg")
-                 (last (resolve (format nil "~A arg" (at "dir with space/plain"))) 2))
-          "elsewhere no suffix is added")))
-
-(deftest resolve-default-follows-platform
-  (let ((argv (pcl (format nil "~A x" (at "dir with space/prog.exe")))))
-    (if (process-protocol:windows-p)
-        (ok (equal (list (at "dir with space/prog.exe") "x") argv))
-        (ok (equal '("space/prog.exe" "x") (last argv 2))))))
