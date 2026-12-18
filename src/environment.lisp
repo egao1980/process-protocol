@@ -155,6 +155,24 @@ static): setAccessible first, sun.misc.Unsafe when the module is closed."
                  :reason (format nil "~a; ~a" native java))
           t))))
 
+#+miser
+(defun %miser-setenv (name value)
+  "libc setenv(3) / unsetenv(3) through MISER-FFI: miser-sys:getenv, UIOP and
+children see the change. → T on success, NIL when libc refuses."
+  (let ((fn (miser-ffi:foreign-symbol-pointer (if value "setenv" "unsetenv"))))
+    (unless fn
+      (error 'environment-unsupported-error
+             :name name :operation (if value :set :unset)
+             :reason (format nil "no ~:[unsetenv~;setenv~] in this process" value)))
+    (miser-ffi:with-vector-data-pointer (n name)
+      (zerop (if value
+                 (miser-ffi:with-vector-data-pointer (v value)
+                   (miser-ffi:foreign-call
+                    fn (miser-ffi:make-foreign-signature :int '(:pointer :pointer :int))
+                    n v 1))
+                 (miser-ffi:foreign-call
+                  fn (miser-ffi:make-foreign-signature :int '(:pointer)) n))))))
+
 (defun %setenv (name value)
   "Set NAME to VALUE, or remove it when VALUE is NIL. → true on success."
   #+(and sbcl (not win32))
@@ -172,7 +190,8 @@ static): setAccessible first, sun.misc.Unsafe when the module is closed."
   #+ecl (progn (ext:setenv name value) t)
   #+lispworks (progn (hcl:setenv name value) t)
   #+abcl (%abcl-setenv name value)
-  #-(or sbcl ccl ecl lispworks abcl)
+  #+miser (%miser-setenv name value)
+  #-(or sbcl ccl ecl lispworks abcl miser)
   (error 'environment-unsupported-error :name name :operation (if value :set :unset)))
 
 (defun (setf environment-variable) (value name)

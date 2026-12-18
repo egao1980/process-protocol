@@ -10,16 +10,16 @@
   "Registered exit hooks, newest first.")
 
 (defun exit-hooks-supported-p ()
-  "T when exit hooks run at a normal exit in this Lisp: SBCL, CCL, ECL, ABCL."
-  #+(or sbcl ccl ecl abcl) t
-  #-(or sbcl ccl ecl abcl) nil)
+  "T when exit hooks run at a normal exit in this Lisp: SBCL, CCL, ECL, ABCL, Miser."
+  #+(or sbcl ccl ecl abcl miser) t
+  #-(or sbcl ccl ecl abcl miser) nil)
 
 (defun add-exit-hook (hook)
   "Run HOOK (a function or non-NIL symbol, called with no arguments) once at a
    normal exit. Newest first; adding an EQL hook again keeps its place.
    -> HOOK. A bad designator is a TYPE-ERROR; no support is a PROCESS-ERROR."
   (check-type hook (or function (and symbol (not null))))
-  #-(or sbcl ccl ecl abcl)
+  #-(or sbcl ccl ecl abcl miser)
   (error 'process-error
          :message (format nil "exit hooks are not supported on ~A"
                           (lisp-implementation-type)))
@@ -64,6 +64,7 @@
   #+sbcl (pushnew *exit-entry* sb-ext:*exit-hooks*)
   #+ccl (pushnew *exit-entry* ccl:*lisp-cleanup-functions*)
   #+ecl (pushnew *exit-entry* si:*exit-hooks*)
+  #+miser (pushnew *exit-entry* miser-sys:*exit-hooks*)
   #+abcl
   (unless *abcl-shutdown-thread*
     (let ((thread (java:jnew "java.lang.Thread"
@@ -76,18 +77,21 @@
 
 ;;; User interrupt
 
-#-(or sbcl ccl ecl)
+#-(or sbcl ccl ecl miser)
 (define-condition %user-interrupt (serious-condition) ()
   (:report "Interactive interrupt (SIGINT)"))
 
 (deftype user-interrupt ()
   "The condition type Ctrl-C (SIGINT) signals in the main thread, with a
-   CONTINUE restart that resumes the interrupted code."
+   CONTINUE restart that resumes the interrupted code. Miser: its
+   INTERACTIVE-INTERRUPT, signalled before Miser offers CONTINUE, so a handler
+   can unwind but not resume (USER-INTERRUPT-SUPPORTED-P is NIL there)."
   #+sbcl 'sb-sys:interactive-interrupt
   #+ccl 'ccl:interrupt-signal-condition
   #+ecl 'ext:interactive-interrupt
+  #+miser 'miser-sys:interactive-interrupt
   ;; (or ...): ABCL 1.9.3 SUBTYPEP is wrong for a DEFTYPE naming a class.
-  #-(or sbcl ccl ecl) '(or %user-interrupt))
+  #-(or sbcl ccl ecl miser) '(or %user-interrupt))
 
 (defun user-interrupt-supported-p ()
   "T when Ctrl-C signals USER-INTERRUPT in this Lisp: SBCL, CCL, ECL, ABCL."

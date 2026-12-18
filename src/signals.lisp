@@ -164,7 +164,8 @@
 (defun %pid ()
   #+ecl (ext:getpid)
   #+ccl (ccl:external-call "getpid" :int)
-  #-(or ecl ccl)
+  #+miser (miser-sys:getpid)
+  #-(or ecl ccl miser)
   (let ((fn (or (%sbcl-fbound :sb-unix "UNIX-GETPID")
                 (%sbcl-fbound :sb-posix "GETPID"))))
     (unless fn
@@ -189,11 +190,21 @@
            :signum signo
            :message (format nil "kill(2) of signal ~D failed" signo))))
 
+#+miser
+(defun %miser-kill (pid signo)
+  "kill(2) through MISER-FFI. → its int result, or -1 without kill."
+  (let ((fn (miser-ffi:foreign-symbol-pointer "kill")))
+    (if fn
+        (miser-ffi:foreign-call fn (miser-ffi:make-foreign-signature :int '(:int :int))
+                                pid signo)
+        -1)))
+
 (defun %raise (signo)
   #+ecl (%check-kill signo (si:killpid (%pid) signo))
   #+ccl (%check-kill signo (ccl:external-call "kill" :int (%pid) :int signo :int))
   #+abcl (%abcl-raise signo)
-  #-(or ecl ccl abcl)
+  #+miser (%check-kill signo (%miser-kill (%pid) signo))
+  #-(or ecl ccl abcl miser)
   (let ((unix-kill (%sbcl-fbound :sb-unix "UNIX-KILL"))
         (posix-kill (%sbcl-fbound :sb-posix "KILL")))
     (cond

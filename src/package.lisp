@@ -1,3 +1,9 @@
+;;; Miser: MISER-FFI is a module shipped with Miser (setenv / unsetenv in
+;;; environment.lisp). REQUIRE, not an ASDF dependency: nothing to resolve.
+#+miser
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (require "miser-ffi"))
+
 (defpackage #:process-protocol
   (:use #:cl)
   (:nicknames #:stack-process)

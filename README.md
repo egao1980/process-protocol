@@ -92,7 +92,7 @@ UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) b
 (setf (stack-process:environment-variable "LC_ALL") nil)  ; also removes
 ```
 
-Miser (0.10.3): `environment-variable` reads through `miser-sys:getenv`. Setting and removing signal `environment-unsupported-error` for now (#34).
+Miser: reads through `miser-sys:getenv` (0.10.3); sets and removes with libc `setenv` / `unsetenv` through Miser's built-in `miser-ffi` module (0.11.0). UIOP and children see the change.
 
 ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environment still changes, in two layers. (1) The native environ: libc `setenv` / `unsetenv` (`_putenv_s` on Windows) through JNA when it is on the class path, else the JDK 22+ foreign function API; native libraries see it. (2) Java's cached copy in `java.lang.ProcessEnvironment`, so `System.getenv`, `ext:getenv` / UIOP and `ProcessBuilder` children see it: reached with `setAccessible` when `--add-opens java.base/java.util=ALL-UNNAMED` (and `java.base/java.lang` on Windows) is given, else through `sun.misc.Unsafe`. On JDK 24+ the JDK prints a one-time warning for each; `--enable-native-access=ALL-UNNAMED` and the `--add-opens` flags silence them. `environment-unsupported-error` comes only when both layers fail, and `environment-unsupported-error-reason` says what each one said. A bad name (empty, or with `=`) signals `process-error`. Windows SBCL updates both the C runtime table and the Win32 block.
 
@@ -127,6 +127,16 @@ ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environm
 - `add-exit-hook` / `remove-exit-hook` / `exit-hooks` / `exit-hooks-supported-p`: one list, newest first, `eql` duplicates ignored, each hook runs once. A failing hook prints one line on `*error-output*`; the others still run and the exit code stays. Not run on an abort exit. SBCL `sb-ext:*exit-hooks*`, CCL `ccl:*lisp-cleanup-functions*`, ECL `si:*exit-hooks*`, ABCL a JVM shutdown hook.
 - `user-interrupt` (type) / `user-interrupt-supported-p`: signalled inside a `continue` restart that resumes the interrupted code. SBCL `sb-sys:interactive-interrupt`, CCL `ccl:interrupt-signal-condition` (via `ccl:*break-hook*`), ECL `ext:interactive-interrupt`, ABCL a process-protocol condition. Unhandled: as before (ABCL exits 130).
 - SBCL and ABCL: loading the system installs a SIGINT handler that hands Ctrl-C to the main thread; `set-signal :int` replaces it.
+
+## Miser (0.11.0)
+
+| Feature | Miser |
+|---|---|
+| `environment-variable`, `(setf environment-variable)`, `unset-environment-variable` | yes: `miser-sys:getenv`; libc `setenv` / `unsetenv` through `miser-ffi` (a module shipped with Miser, `require`d at load; no ASDF dependency) |
+| Exit hooks | yes: `miser-sys:*exit-hooks*`; `exit-hooks-supported-p` is `T` |
+| `user-interrupt` | `miser-sys:interactive-interrupt`: `handler-case` catches Ctrl-C. Miser offers `continue` only after the handlers ran, so a handler cannot resume: `user-interrupt-supported-p` is `NIL` |
+| `raise-signal`, pid | yes: `kill(2)` through `miser-ffi`, `miser-sys:getpid` |
+| `set-signal` | no: Miser has no signal handler API (FFI callbacks cannot run in a signal handler). `signals-supported-p` is `NIL`; `set-signal` signals `process-signal-error` |
 
 ## Inherited Mach exception ports (0.6.0)
 
