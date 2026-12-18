@@ -11,7 +11,8 @@
   #+abcl (ext:getenv name)
   #+lispworks (lispworks:environment-variable name)
   #+allegro (sys:getenv name)
-  #-(or sbcl ccl ecl abcl lispworks allegro)
+  #+miser (miser-sys:getenv name)
+  #-(or sbcl ccl ecl abcl lispworks allegro miser)
   (error 'environment-unsupported-error :name name :operation :read))
 
 (defun environment-variable (name)
