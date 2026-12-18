@@ -12,6 +12,13 @@
                                 :output :string))))
     (if (string= out "NONE") nil (string-trim "[]" out))))
 
+(deftest environment-variable-reads
+  "Reading works on every supported Lisp (Miser too: Rove reads EMACS at load)."
+  (ok (stringp (process-protocol:environment-variable "PATH")))
+  (ok (equal (uiop:getenv "PATH") (process-protocol:environment-variable "PATH"))
+      "same value as UIOP")
+  (ng (process-protocol:environment-variable "PROCESS_PROTOCOL_TEST_NEVER_SET_7f3a")))
+
 (deftest set-and-unset-environment-variable
   (unwind-protect
        (progn
