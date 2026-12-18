@@ -45,6 +45,30 @@ Backend failures are `process-error`; a wrapped implementation condition is in `
   (stack-process:run '("make") :timeout 60))
 ```
 
+## Send a signal to a child (0.13.0)
+
+```lisp
+(stack-process:kill handle :signal :int)
+(stack-process:kill handle :signal :cont :tree t)
+```
+
+An explicit `:signal` takes precedence over `:force`. It accepts the names
+and numbers understood by `signal-number`, including the `use-value`
+restart for an unknown name. Omitting `:signal` keeps the existing
+termination behavior. The return value is T.
+
+On Unix `:tree t` targets the process group created at launch. Without
+a group, `process-group-error` offers `continue` to send the same signal
+just to the child. On Windows use `:signal :break :tree t` with a child
+launched in a new console process group. Ctrl+C cannot be targeted.
+Unsupported delivery signals `process-not-supported`, a subtype of
+`process-error`. An explicit signal never falls back to termination.
+
+Backends implement `(process-send-signal handle signum &key tree &allow-other-keys)`
+with a numeric signal. Its default method signals `process-not-supported`.
+This separate operation protects callers using older backends that ignore
+extra keywords to `process-kill`. Keep all published generic functions unchanged.
+
 ## Process trees (0.4.0)
 
 `kill` reaches the direct child only. A shell command (`sh -c 'sleep 30 & sleep 30'`, `cmd /c "a & b"`) leaves its children running, still holding the output pipes. To stop the whole command:

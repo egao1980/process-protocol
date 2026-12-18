@@ -87,6 +87,7 @@
                                      (backend ("x")))
     (process-protocol:process-wait ((h frozen-handle)) (&key timeout) (handle))
     (process-protocol:process-kill ((h frozen-handle)) (&key force tree) (handle))
+    (process-protocol:process-send-signal ((h frozen-handle) signum) (&key tree) (handle 2))
     (process-protocol:process-alive-p ((h frozen-handle)) () (handle))
     (process-protocol:process-stdin ((h frozen-handle)) () (handle))
     (process-protocol:process-stdout ((h frozen-handle)) () (handle))
