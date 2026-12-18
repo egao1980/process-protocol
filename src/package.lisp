@@ -76,6 +76,10 @@
            #:exit-hooks
            #:exit-hooks-supported-p
            #:user-interrupt
-           #:user-interrupt-supported-p))
+           #:user-interrupt-supported-p
+           #:parse-command-line
+           #:command-line-syntax-error
+           #:command-line-syntax-error-string
+           #:command-line-syntax-error-position))
 
 (in-package #:process-protocol)
