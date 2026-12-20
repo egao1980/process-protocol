@@ -86,6 +86,8 @@
            #:command-line-word-text
            #:command-line-word-start
            #:command-line-word-end
-           #:command-line-word-quoted-p))
+           #:command-line-word-quoted-p
+           #:process-not-supported
+           #:process-send-signal))
 
 (in-package #:process-protocol)

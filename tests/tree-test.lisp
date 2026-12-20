@@ -57,3 +57,30 @@
     (ok (typep c 'process-protocol:process-error))
     (ok (eq h (process-protocol:process-group-error-process c)))
     (ok (search "process group" (princ-to-string c)))))
+
+(defclass signalling-handle (recording-handle) ())
+
+(defmethod process-protocol:process-send-signal ((h signalling-handle) signum &key tree)
+  (push (list signum tree) (handle-kills h))
+  t)
+
+(deftest kill-sends-only-the-chosen-signal
+  (let ((h (make-instance 'signalling-handle))
+        (int (process-protocol:signal-number :int)))
+    (ok (eq t (process-protocol:kill h :signal :int :force t)))
+    (ok (eq t (process-protocol:kill h :signal int :tree t)))
+    (ok (equal (list (list int t) (list int nil)) (handle-kills h)))))
+
+(deftest legacy-kill-never-substitutes-termination
+  (let ((h (make-instance 'recording-handle)))
+    (ok (signals (process-protocol:kill h :signal :int)
+                 'process-protocol:process-not-supported))
+    (ok (null (handle-kills h)))))
+
+(deftest kill-reuses-signal-number-restart
+  (let ((h (make-instance 'signalling-handle)))
+    (handler-bind ((process-protocol:process-signal-error
+                     (lambda (c) (use-value :int c))))
+      (process-protocol:kill h :signal :no-such-signal))
+    (ok (equal (list (list (process-protocol:signal-number :int) nil))
+               (handle-kills h)))))

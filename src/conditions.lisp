@@ -56,6 +56,13 @@ combination that cannot start the child in its own group.")
                          "the process does not lead its own process group")
                      (%command-program (process-error-command c))))))
 
+(define-condition process-not-supported (process-error)
+  ()
+  (:documentation "The backend cannot deliver a child-signal request (an
+explicit signal to a backend without PROCESS-SEND-SIGNAL, or unsupported
+targeting on the platform). Reports use the fixed MESSAGE and never include
+the handle or command arguments."))
+
 (define-condition environment-unsupported-error (process-error)
   ((name :initarg :name :reader environment-unsupported-error-name :initform nil
          :documentation "The variable asked for.")
