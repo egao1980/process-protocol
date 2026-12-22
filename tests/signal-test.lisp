@@ -96,6 +96,22 @@
   (ok (signals (process-protocol:signal-number :not-a-signal)
                'process-protocol:process-signal-error)))
 
+(deftest signal-number-refuses-unknown-numbers
+  (ok (signals (process-protocol:signal-number 0)
+               'process-protocol:process-signal-error))
+  (ok (signals (process-protocol:signal-number -1)
+               'process-protocol:process-signal-error))
+  (ok (signals (process-protocol:signal-number 999999)
+               'process-protocol:process-signal-error))
+  (let ((int (process-protocol:signal-number :int))
+        (got nil))
+    (ok (eql int (process-protocol:signal-number int)))
+    (handler-bind ((process-protocol:process-signal-error
+                     (lambda (c) (use-value int c))))
+      (setf got (process-protocol:signal-number 999999)))
+    (ok (eql int got)
+        "an unknown number offers use-value like an unknown keyword")))
+
 (deftest cannot-catch-kill
   (when (member :kill (process-protocol:valid-signals))
     (ok (signals (process-protocol:set-signal :kill :ignore)

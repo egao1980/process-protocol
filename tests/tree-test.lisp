@@ -84,3 +84,12 @@
       (process-protocol:kill h :signal :no-such-signal))
     (ok (equal (list (list (process-protocol:signal-number :int) nil))
                (handle-kills h)))))
+
+(deftest kill-signal-nil-terminates
+  (let ((h (make-instance 'signalling-handle)))
+    (ok (eq t (process-protocol:kill h :signal nil :force t :tree t)))
+    (let ((call (first (handle-kills h))))
+      (ok (eq t (getf call :force)))
+      (ok (eq t (getf call :tree)))
+      (ok (eq 1 (length (handle-kills h)))
+          "signal nil uses process-kill, not process-send-signal"))))

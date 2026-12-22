@@ -128,20 +128,29 @@
             *signal-by-number* by-number)))
   *signal-table*)
 
+(defun %unknown-signal (value)
+  (restart-case
+      (error 'process-signal-error
+             :signum value
+             :message (format nil "unknown signal ~S" value))
+    (use-value (replacement)
+      :report "Use a replacement signal name or number"
+      (signal-number replacement))))
+
 (defun signal-number (name)
-  "Keyword or integer → integer signo."
+  "Keyword or integer → integer signum. An integer must name a known signal
+(see VALID-SIGNALS); an unknown keyword or out-of-range number signals
+PROCESS-SIGNAL-ERROR with a USE-VALUE restart."
   (etypecase name
-    (integer name)
+    (integer
+     (%ensure-signal-table)
+     (if (gethash name *signal-by-number*)
+         name
+         (%unknown-signal name)))
     (keyword
      (let ((canon (%canonical-name name)))
        (or (gethash canon (%ensure-signal-table))
-           (restart-case
-               (error 'process-signal-error
-                      :signum name
-                      :message (format nil "unknown signal ~S" name))
-             (use-value (replacement)
-               :report "Use a replacement signal name or number"
-               (signal-number replacement))))))))
+           (%unknown-signal name))))))
 
 (defun signal-name (signum)
   "Integer → keyword, or NIL if unknown."
@@ -380,8 +389,9 @@
     handler))
 
 (defun get-signal (name)
-  "Last handler installed via SET-SIGNAL, or :DEFAULT if we never set it."
-  (let ((signo (signal-number name)))
+  "Last handler installed via SET-SIGNAL, or :DEFAULT if we never set it.
+A numeric NAME is used as given so an arbitrary signum can be queried."
+  (let ((signo (if (integerp name) name (signal-number name))))
     (gethash signo *signal-handlers* :default)))
 
 (defun %raise-windows (signo)

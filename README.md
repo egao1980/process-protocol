@@ -52,17 +52,19 @@ Backend failures are `process-error`; a wrapped implementation condition is in `
 (stack-process:kill handle :signal :cont :tree t)
 ```
 
-An explicit `:signal` takes precedence over `:force`. It accepts the names
-and numbers understood by `signal-number`, including the `use-value`
-restart for an unknown name. Omitting `:signal` keeps the existing
-termination behavior. The return value is T.
+An explicit, non-NIL `:signal` takes precedence over `:force`. It accepts the
+names and numbers understood by `signal-number`, including the `use-value`
+restart for an unknown name and for an out-of-range or unknown number.
+Omitting `:signal` or passing `:signal nil` keeps the existing termination
+behavior (`process-kill` with `:force` and `:tree`). The return value is T.
 
 On Unix `:tree t` targets the process group created at launch. Without
 a group, `process-group-error` offers `continue` to send the same signal
-just to the child. On Windows use `:signal :break :tree t` with a child
-launched in a new console process group. Ctrl+C cannot be targeted.
-Unsupported delivery signals `process-not-supported`, a subtype of
-`process-error`. An explicit signal never falls back to termination.
+just to the child. On Windows child signal delivery is not supported yet:
+UIOP/SBCL cannot start a child in a new console process group
+(`process-backend-uiop#45`), so `process-send-signal` / `kill :signal` signals
+`process-not-supported` (a subtype of `process-error`), and Ctrl+C cannot be
+targeted. An explicit signal never falls back to termination.
 
 Backends implement `(process-send-signal handle signum &key tree &allow-other-keys)`
 with a numeric signal. Its default method signals `process-not-supported`.
