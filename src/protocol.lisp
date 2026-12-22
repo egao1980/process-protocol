@@ -104,15 +104,16 @@ belong to another process. TREE T after the child was reaped signals the group
 only when it still had members at the reap (egao1980/process-backend-uiop#40)."))
 
 (defgeneric process-send-signal (handle signum &key tree &allow-other-keys)
-  (:documentation "Send the numeric signal SIGNO (as returned by SIGNAL-NUMBER)
+  (:documentation "Send the numeric signal SIGNUM (as returned by SIGNAL-NUMBER)
 to the child process behind HANDLE. → T.
 TREE NIL (default) signals the direct child only. TREE T targets the process
 group created at launch: on Unix killpg of the child's group, even after the
 child exited; a handle launched without :PROCESS-GROUP T signals
 PROCESS-GROUP-ERROR with a CONTINUE restart that sends the same signal to the
-direct child only. On Windows TREE T targets the console process group (e.g.
-:signal :break with a child launched in a new console group); Ctrl+C cannot be
-targeted. Unsupported delivery signals PROCESS-NOT-SUPPORTED. The default
+direct child only. On Windows child signal delivery is currently unsupported (UIOP/SBCL cannot
+start a child in a new console process group yet, process-backend-uiop#45);
+Ctrl+C cannot be targeted either. Unsupported delivery signals
+PROCESS-NOT-SUPPORTED. The default
 method signals PROCESS-NOT-SUPPORTED; backends implement this operation
 separately so older backends that ignore extra keywords to PROCESS-KILL never
 receive an explicit signal. Explicit signals never fall back to termination.")
@@ -174,11 +175,14 @@ says so with a capability here.")
 
 (defun kill (handle &key force tree ((:signal designator) nil signal-p))
   "Stop the child, or send an explicit signal to it.
-With :SIGNAL omitted, calls PROCESS-KILL with :FORCE and :TREE. With :SIGNAL
-supplied (even NIL or an invalid value), resolves the designator with
-SIGNAL-NUMBER and calls PROCESS-SEND-SIGNAL once with :TREE; :FORCE is ignored
-and there is no fallback to termination. The return value is T."
-  (if signal-p
+With :SIGNAL omitted or NIL, calls PROCESS-KILL with :FORCE and :TREE. With
+:FORCE T the stop cannot be refused (SIGKILL / TerminateProcess). With :SIGNAL
+supplied as a non-NIL designator, resolves it with SIGNAL-NUMBER and calls
+PROCESS-SEND-SIGNAL once with :TREE; :FORCE is ignored and there is no
+fallback to termination. SIGNAL-NUMBER accepts a known signal keyword or its
+known numeric signum and signals PROCESS-SIGNAL-ERROR (with a USE-VALUE
+restart) for an unknown or out-of-range value. The return value is T."
+  (if (and signal-p designator)
       (progn
         (process-send-signal handle (signal-number designator) :tree tree)
         t)
