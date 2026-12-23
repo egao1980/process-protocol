@@ -1,5 +1,5 @@
 (defsystem "process-protocol"
-  :version "0.13.1"
+  :version "0.14.0"
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -12,6 +12,7 @@
                (:file "command-line")
                (:file "options")
                (:file "environment")
+               (:file "runtime")
                (:file "protocol")
                (:file "signals")
                (:file "exception-ports")
@@ -30,7 +31,8 @@
                (:file "tree-test")
                (:file "exception-ports-test")
                (:file "exit-test")
-               (:file "command-line-test"))
+               (:file "command-line-test")
+               (:file "runtime-test"))
   :perform (test-op (o c)
-             (unless (symbol-call :rove :run c)
-               (error "tests failed for ~A" (component-name c)))))
+                    (unless (symbol-call :rove :run c)
+                      (error "tests failed for ~A" (component-name c)))))

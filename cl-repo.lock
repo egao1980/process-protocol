@@ -8,13 +8,18 @@
  (:system "dissect" :version "1.0.0" :index-digest
   "sha256:64c43441ed71b129ec7972e9f62279bfdb0c781a1c95441e781be98732ad9c6b"
   :registry "https://ghcr.io")
- (:system "rove" :version "0.12.1" :index-digest
-  "sha256:f7d536c18f0f80353ab8aa555fd58a2069c8386fc97c3b771ce7b6711a67786b"
-  :registry "https://ghcr.io")
+ (:system "process-protocol" :version "0.13.1" :index-digest
+  "sha256:dae46c6b0ef82f68bb1f3903b263be6d837b006af1dde5e6eaf63801509ed004"
+  :registry "https://ghcr.io" :source-digest
+  "sha256:d3209f9f0956fcd4240f520302a9e5adcf93c2649e0358df6d3c5fd2d7a3b740")
+ (:system "rove" :version "0.15.0" :index-digest
+  "sha256:838bc6e32533f8edb8c94ce711a228c09554e4ebce86301751c5d73857686679"
+  :registry "https://ghcr.io" :source-digest
+  "sha256:e91bb2acac5157a323e91ec7512a266a609bc6c96587028e7be2284d0a27868d")
  (:system "trivial-gray-streams" :version "2.1" :index-digest
   "sha256:3e24b9712a66f2325b95c553d2da0e975a3646751bb061076e1b3248e22a3534"
   :registry "https://ghcr.io"))
 ;;; the project files this lock was resolved from
 (:inputs
  (("process-protocol.asd"
-   "sha256:b905e06ed7af2f41591f8fe455cadf7926db1966776fe7d13c44d4ba22bc8940")))
+   "sha256:f6b12df59f7f8d723f46625ec0eef5939132730e5e96a11d584dd239fb410b9e")))
