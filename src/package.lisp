@@ -57,6 +57,8 @@
            #:environment-strings
            #:environment-variable
            #:unset-environment-variable
+           #:lisp-home
+           #:fresh-image-command
            #:normalize-capture
            #:normalize-element-type
 
