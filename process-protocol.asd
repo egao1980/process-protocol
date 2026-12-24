@@ -20,7 +20,7 @@
   :in-order-to ((test-op (test-op "process-protocol/tests"))))
 
 (defsystem "process-protocol/tests"
-  :depends-on ("process-protocol" "rove" "uiop")
+  :depends-on ("process-protocol" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2") "uiop")
   :pathname "tests"
   :serial t
   :components ((:file "package")
