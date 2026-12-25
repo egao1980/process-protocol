@@ -12,19 +12,6 @@
                      (and (null (process-error-message c))
                           (process-error-cause c))))))
 
-(defun %command-program (command)
-  "The program name of COMMAND (a list's first element; for a string, its first
-word) for condition reports. Arguments are left out: they may hold tokens
-(egao1980/process-protocol#29). The full command stays in the COMMAND slot."
-  (let ((program (if (consp command) (first command) command)))
-    (when program
-      (let ((text (princ-to-string program)))
-        (if (consp command)
-            text
-            (subseq text 0 (or (position-if (lambda (ch) (member ch '(#\Space #\Tab #\Newline)))
-                                            text)
-                               (length text))))))))
-
 (define-condition process-timeout-error (process-error)
   ((timeout :initarg :timeout :reader process-timeout-error-timeout :initform nil
             :documentation "The timeout in seconds that expired.")
