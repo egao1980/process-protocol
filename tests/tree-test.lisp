@@ -41,6 +41,8 @@
 (deftest supports-p-default-nil
   (let ((b (make-instance 'recording-backend)))
     (ng (process-protocol:supports-p :process-group :backend b))
+    (ng (process-protocol:supports-p :inherit-stdio :backend b)
+        "#15: a backend that does not say so cannot inherit stdio")
     (ng (process-protocol:supports-p :no-such-capability :backend b))
     (ok (process-protocol:supports-p :pid :backend b))
     (let ((process-protocol:*process-backend* b))

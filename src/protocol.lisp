@@ -32,6 +32,11 @@ decoded; :STRING → decoded with EXTERNAL-FORMAT; NIL → discarded (empty
 OCTET-VECTOR). (UNSIGNED-BYTE 8) and CHARACTER are accepted for :OCTETS and
 :STRING (see NORMALIZE-CAPTURE). ERROR is the 0.2 name of ERROR-OUTPUT;
 DISCARD-STDERR T means ERROR-OUTPUT NIL.
+:INHERIT (INPUT, OUTPUT, ERROR-OUTPUT; 0.15.0): the child uses this process's
+own stdin / stdout / stderr as they are, so a terminal stays a terminal (an
+$EDITOR, a pager). Nothing is captured: that stream's value is NIL. Only a
+backend with BACKEND-SUPPORTS-P :INHERIT-STDIO takes it; NORMALIZE-CAPTURE
+refuses it, so an older backend signals PROCESS-ERROR instead of capturing.
 EXTERNAL-FORMAT: encoding for string INPUT / :STRING capture, default :UTF-8.
 ENV / ENV-MODE: see MERGE-ENVIRONMENT. ENV entries are (name . value) or
 \"NAME=VALUE\"; :MERGE (default) adds to the inherited environment, NIL value
@@ -66,6 +71,9 @@ Such a method ignores OUTPUT-LIMIT; its backend does not claim :OUTPUT-LIMIT."))
 INPUT / OUTPUT / ERROR-OUTPUT: NIL → :STREAM (a pipe, see PROCESS-STDIN /
 PROCESS-STDOUT / PROCESS-STDERR), or a pathname, :OUTPUT (error-output only),
 :INTERACTIVE, as UIOP:LAUNCH-PROGRAM. ERROR is the 0.2 name of ERROR-OUTPUT.
+:INHERIT (0.15.0): this process's own stream as it is (a terminal stays a
+terminal), the portable name for UIOP's :INTERACTIVE; that PROCESS-STD* reader
+is NIL. Needs BACKEND-SUPPORTS-P :INHERIT-STDIO, as in BACKEND-RUN.
 ELEMENT-TYPE: CHARACTER (default) or :OCTETS / (UNSIGNED-BYTE 8) → the pipe
 streams accept READ-BYTE / WRITE-BYTE / READ-SEQUENCE / WRITE-SEQUENCE on
 octet vectors with no decoding (they may also be bivalent, e.g. SBCL).
@@ -150,6 +158,9 @@ implementation / platform. Unknown capabilities are NIL. Defined:
                   the descendants (see PROCESS-KILL).
   :PID            PROCESS-PID returns the OS pid.
   :OUTPUT-LIMIT   RUN honours :OUTPUT-LIMIT (see BACKEND-RUN).
+  :INHERIT-STDIO  RUN / LAUNCH accept :INHERIT for :INPUT, :OUTPUT and
+                  :ERROR-OUTPUT: the child gets this process's own stream
+                  (see BACKEND-RUN).
 
 Rule for new options: the backend generics' lambda lists are frozen at
 0.10.1. Every one with &KEY ends in &ALLOW-OTHER-KEYS; a later keyword is not
