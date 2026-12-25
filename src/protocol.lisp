@@ -171,20 +171,23 @@ says so with a capability here.")
     (declare (ignore capability))
     nil))
 
+(defun %without-backend (keys)
+  "KEYS (a plist) without any :BACKEND entry, repeated ones included."
+  (loop for (k v) on keys by #'cddr
+        unless (eq k :backend) collect k and collect v))
+
 (defun run (command &rest keys &key (backend *process-backend*) &allow-other-keys)
-  (let ((keys (copy-list keys)))
-    (remf keys :backend)
-    (apply #'backend-run (%ensure-backend backend) command keys)))
+  (apply #'backend-run (%ensure-backend backend) command (%without-backend keys)))
 
 (defun launch (command &rest keys &key (backend *process-backend*) &allow-other-keys)
-  (let ((keys (copy-list keys)))
-    (remf keys :backend)
-    (apply #'backend-launch (%ensure-backend backend) command keys)))
+  (apply #'backend-launch (%ensure-backend backend) command (%without-backend keys)))
 
-(defun wait (handle &key timeout)
-  (process-wait handle :timeout timeout))
+(defun wait (handle &rest keys &key timeout &allow-other-keys)
+  "PROCESS-WAIT on HANDLE. :TIMEOUT and any later keyword go through as given."
+  (declare (ignore timeout))
+  (apply #'process-wait handle keys))
 
-(defun kill (handle &key force tree ((:signal designator) nil signal-p))
+(defun kill (handle &key force tree ((:signal designator) nil))
   "Stop the child, or send an explicit signal to it.
 With :SIGNAL omitted or NIL, calls PROCESS-KILL with :FORCE and :TREE. With
 :FORCE T the stop cannot be refused (SIGKILL / TerminateProcess). With :SIGNAL
@@ -193,7 +196,7 @@ PROCESS-SEND-SIGNAL once with :TREE; :FORCE is ignored and there is no
 fallback to termination. SIGNAL-NUMBER accepts a known signal keyword or its
 known numeric signum and signals PROCESS-SIGNAL-ERROR (with a USE-VALUE
 restart) for an unknown or out-of-range value. The return value is T."
-  (if (and signal-p designator)
+  (if designator
       (progn
         (process-send-signal handle (signal-number designator) :tree tree)
         t)

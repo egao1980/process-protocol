@@ -70,8 +70,7 @@
 (defun %os-signal-number (name)
   (let ((table (cond ((%windows-p) nil)
                      ((find :linux *features*) *linux-signal-numbers*)
-                     ((some (lambda (f) (find f *features*))
-                            '(:darwin :freebsd :openbsd :netbsd :bsd))
+                     ((uiop:featurep '(:or :darwin :freebsd :openbsd :netbsd :bsd))
                       *bsd-signal-numbers*))))
     (cdr (assoc name table :test #'eq))))
 
@@ -160,12 +159,8 @@ PROCESS-SIGNAL-ERROR with a USE-VALUE restart."
 
 (defun valid-signals ()
   "Keywords this image can name. Always includes :INT and :TERM on Unix and the Windows CRT."
-  (let ((keys '()))
-    (maphash (lambda (k v)
-               (declare (ignore v))
-               (push k keys))
-             (%ensure-signal-table))
-    (sort keys #'string< :key #'symbol-name)))
+  (sort (loop for name being the hash-keys of (%ensure-signal-table) collect name)
+        #'string<))
 
 (defun %windows-p ()
   (or (find :win32 *features*) (find :windows *features*)))

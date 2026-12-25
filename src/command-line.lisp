@@ -5,47 +5,24 @@
 ;;; The CreateProcess program search for an unquoted path with spaces is
 ;;; cl-stack-pathlib's RESOLVE-COMMAND-LINE, built on COMMAND-LINE-WORDS.
 
-(defclass command-line-word ()
-  ((text :initarg :text :reader %word-text
-         :documentation "The argument, as PARSE-COMMAND-LINE returns it.")
-   (start :initarg :start :reader %word-start
-          :documentation "Index in the input of the word's first character (an opening quote included).")
-   (end :initarg :end :reader %word-end
-        :documentation "Index after the word's last character (a closing quote included; an open quote: the input's length).")
-   (quoted-p :initarg :quoted-p :reader %word-quoted-p
-             :documentation "True when the word's raw text holds a quoting or escaping character of its syntax."))
-  (:documentation "One word of a command line: its argument text, its raw span in the
+(defstruct (command-line-word
+            (:constructor %make-command-line-word (text start end quoted-p))
+            (:copier nil)
+            (:predicate nil))
+  "One word of a command line: its argument text, its raw span in the
 input and whether it was quoted. For an unquoted word the text is exactly
 (SUBSEQ input START END). Read it with COMMAND-LINE-WORD-TEXT, -START, -END
-and -QUOTED-P."))
-
-;;; The exported readers are plain functions, not slot generics: the exported
-;;; generics of this package are the backend protocol (tests freeze their
-;;; shapes), and nothing should specialise these.
-
-(defun command-line-word-text (word)
-  "The argument WORD stands for, as PARSE-COMMAND-LINE returns it."
-  (%word-text word))
-
-(defun command-line-word-start (word)
-  "Index in the input of WORD's first character (an opening quote included)."
-  (%word-start word))
-
-(defun command-line-word-end (word)
-  "Index after WORD's last character (a closing quote included; for a quote
-left open, the input's length)."
-  (%word-end word))
-
-(defun command-line-word-quoted-p (word)
-  "True when WORD's raw text holds a quoting or escaping character of its
-syntax (:POSIX ' \" \\, :WINDOWS \" only)."
-  (%word-quoted-p word))
+and -QUOTED-P (plain functions: nothing specialises them)."
+  (text "" :type string :read-only t)
+  (start 0 :type (integer 0) :read-only t)
+  (end 0 :type (integer 0) :read-only t)
+  (quoted-p nil :read-only t))
 
 (defmethod print-object ((word command-line-word) stream)
   (print-unreadable-object (word stream :type t)
     (format stream "~s ~d-~d~:[~; quoted~]"
-            (%word-text word) (%word-start word)
-            (%word-end word) (%word-quoted-p word))))
+            (command-line-word-text word) (command-line-word-start word)
+            (command-line-word-end word) (command-line-word-quoted-p word))))
 
 (define-condition command-line-syntax-error (process-error)
   ((%string :initarg :string :reader %syntax-error-string
@@ -75,8 +52,7 @@ program, since arguments may hold tokens (process-protocol#29).")
   (%syntax-error-position condition))
 
 (defun %make-word (out start end quoted)
-  (make-instance 'command-line-word :text (get-output-stream-string out)
-                                    :start start :end end :quoted-p quoted))
+  (%make-command-line-word (get-output-stream-string out) start end (and quoted t)))
 
 (defun %posix-blank-p (char)
   (member char '(#\Space #\Tab #\Newline #\Return)))
