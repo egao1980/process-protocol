@@ -45,18 +45,19 @@ shapes) and adds / overrides / unsets ENV. MODE :REPLACE ignores BASE: the
 child sees ENV only. Names compare case-insensitively when CASE-INSENSITIVE
 \(default: on Windows)."
   (check-type mode (member :merge :replace))
-  (let ((test (if case-insensitive #'string-equal #'string=))
-        (result '()))
+  (let ((table (make-hash-table :test (if case-insensitive #'equalp #'equal)))
+        (order 0))
+    ;; name -> (order . entry); a later put moves the entry to the end.
     (flet ((put (entry)
-             (setf result (remove (car entry) result :key #'car :test test))
-             (when (cdr entry)
-               (push entry result))))
+             (if (cdr entry)
+                 (setf (gethash (car entry) table) (cons (incf order) entry))
+                 (remhash (car entry) table))))
       (when (eq mode :merge)
         (dolist (e base)
           (put (%env-entry e :lenient t))))
       (dolist (e env)
         (put (%env-entry e))))
-    (nreverse result)))
+    (mapcar #'cdr (sort (loop for v being the hash-values of table collect v) #'< :key #'car))))
 
 (defun environment-strings (alist)
   "ALIST ((name . value) …) as a list of \"NAME=VALUE\" strings."
@@ -65,6 +66,13 @@ child sees ENV only. Names compare case-insensitively when CASE-INSENSITIVE
 
 ;;; Capture / stream element types
 
+(defparameter *data-kinds* '((:octets (unsigned-byte 8)) (:string character))
+  "Each row: the capture keyword and the stream element type it stands for.
+Either one designates the row.")
+
+(defun %data-kind (spec)
+  (find-if (lambda (row) (or (eq spec (first row)) (equal spec (second row)))) *data-kinds*))
+
 (defun normalize-capture (spec &optional (key :output))
   "BACKEND-RUN :OUTPUT / :ERROR-OUTPUT designator → :OCTETS, :STRING or NIL.
 :OCTETS or (UNSIGNED-BYTE 8) → exact bytes (OCTET-VECTOR); :STRING or
@@ -72,8 +80,7 @@ CHARACTER → string decoded with :EXTERNAL-FORMAT; NIL → discarded (an empty
 OCTET-VECTOR is returned)."
   (cond
     ((null spec) nil)
-    ((or (eq spec :octets) (equal spec '(unsigned-byte 8))) :octets)
-    ((or (eq spec :string) (eq spec 'character)) :string)
+    ((first (%data-kind spec)))
     (t (error 'process-error
               :message (format nil "bad ~s ~s — want :octets, :string or NIL" key spec)))))
 
@@ -81,8 +88,8 @@ OCTET-VECTOR is returned)."
   "BACKEND-LAUNCH :ELEMENT-TYPE designator → CHARACTER or (UNSIGNED-BYTE 8).
 NIL, :STRING or CHARACTER → CHARACTER; :OCTETS or (UNSIGNED-BYTE 8) → octets."
   (cond
-    ((or (null spec) (eq spec :string) (eq spec 'character)) 'character)
-    ((or (eq spec :octets) (equal spec '(unsigned-byte 8))) '(unsigned-byte 8))
+    ((null spec) 'character)
+    ((second (%data-kind spec)))
     (t (error 'process-error
               :message (format nil "bad :element-type ~s — want :octets or CHARACTER" spec)))))
 

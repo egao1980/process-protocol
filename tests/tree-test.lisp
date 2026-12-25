@@ -41,6 +41,8 @@
 (deftest supports-p-default-nil
   (let ((b (make-instance 'recording-backend)))
     (ng (process-protocol:supports-p :process-group :backend b))
+    (ng (process-protocol:supports-p :inherit-stdio :backend b)
+        "#15: a backend that does not say so cannot inherit stdio")
     (ng (process-protocol:supports-p :no-such-capability :backend b))
     (ok (process-protocol:supports-p :pid :backend b))
     (let ((process-protocol:*process-backend* b))
@@ -93,3 +95,32 @@
       (ok (eq t (getf call :tree)))
       (ok (eq 1 (length (handle-kills h)))
           "signal nil uses process-kill, not process-send-signal"))))
+
+(defclass waiting-handle (process-protocol:process-handle)
+  ((waits :initform '() :accessor handle-waits)))
+
+(defmethod process-protocol:process-wait ((h waiting-handle) &rest keys &key &allow-other-keys)
+  (push keys (handle-waits h))
+  0)
+
+(deftest wait-forwards-later-keywords
+  ;; #57: the facade passes keywords added after 0.10.1 through, as RUN does.
+  (let ((h (make-instance 'waiting-handle)))
+    (ok (eql 0 (process-protocol:wait h :timeout 5 :poll-interval 1/10)))
+    (ok (equal '(:timeout 5 :poll-interval 1/10) (first (handle-waits h))))
+    (process-protocol:wait h)
+    (ok (equal '() (first (handle-waits h))) "nothing added when nothing given")))
+
+(defclass key-recording-backend (process-protocol:process-backend)
+  ((calls :initform '() :accessor backend-calls)))
+
+(defmethod process-protocol:backend-run ((b key-recording-backend) command &rest keys &key &allow-other-keys)
+  (declare (ignore command))
+  (push keys (backend-calls b))
+  (values 0 #() #() nil))
+
+(deftest run-drops-every-backend-key
+  (let ((b (make-instance 'key-recording-backend)))
+    (process-protocol:run '("x") :backend b :timeout 1 :backend :ignored)
+    (ok (equal '(:timeout 1) (first (backend-calls b)))
+        "a repeated :BACKEND does not reach the backend")))

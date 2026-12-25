@@ -21,10 +21,52 @@ it is not set."
   (check-type name string)
   (%getenv name))
 
+#+ccl
+(defun %ccl-environ ()
+  "The C `environ' array as strings."
+  (let ((env (ccl:%get-ptr
+              #+darwin (ccl:external-call "_NSGetEnviron" :address)
+              #-darwin (ccl:foreign-symbol-address "environ"))))
+    (loop for i from 0
+          for p = (ccl:%get-ptr env (* i 8))
+          until (ccl:%null-ptr-p p)
+          collect (ccl:%get-cstring p))))
+
+#+abcl
+(defun %abcl-environ ()
+  "System.getenv() as strings. Through the public interfaces: the map's
+classes are private."
+  (let ((it (java:jcall (java:jmethod "java.util.Set" "iterator")
+                        (java:jcall (java:jmethod "java.util.Map" "entrySet")
+                                    (java:jstatic "getenv" "java.lang.System"))))
+        (has-next (java:jmethod "java.util.Iterator" "hasNext"))
+        (next (java:jmethod "java.util.Iterator" "next"))
+        (key (java:jmethod "java.util.Map$Entry" "getKey"))
+        (value (java:jmethod "java.util.Map$Entry" "getValue")))
+    (loop while (java:jcall has-next it)
+          collect (let ((e (java:jcall next it)))
+                    (concatenate 'string (java:jcall key e) "=" (java:jcall value e))))))
+
+(defun environment ()
+  "This process's environment: a fresh list of \"NAME=VALUE\" strings, in
+the order the OS keeps them (the :BASE that MERGE-ENVIRONMENT takes). Changes
+made with (SETF ENVIRONMENT-VARIABLE) show. Signals
+ENVIRONMENT-UNSUPPORTED-ERROR (operation :READ, no name) on a Lisp that cannot
+list it."
+  #+sbcl (sb-ext:posix-environ)
+  #+ccl (%ccl-environ)
+  #+ecl (ext:environ)
+  #+abcl (%abcl-environ)
+  #+miser (copy-list (miser-sys:environment))
+  #-(or sbcl ccl ecl abcl miser)
+  (error 'environment-unsupported-error :operation :read))
+
 #+(and sbcl win32)
 (defun %win32-setenv (name value)
   "VALUE (NIL removes) in the C runtime's table, which SB-EXT:POSIX-GETENV
 reads, and in the Win32 block (SetEnvironmentVariableW), which children inherit."
+  ;; (c-string :external-format :ucs-2) is what SB-WIN32's internal
+  ;; SYSTEM-STRING type expands to, spelled with exported names (#51).
   (let ((crt (sb-alien:alien-funcall
               (sb-alien:extern-alien "_putenv"
                                      (function sb-alien:int sb-alien:c-string))
@@ -32,7 +74,8 @@ reads, and in the Win32 block (SetEnvironmentVariableW), which children inherit.
               (concatenate 'string name "=" (or value ""))))
         (os (sb-alien:alien-funcall
              (sb-alien:extern-alien "SetEnvironmentVariableW"
-                                    (function sb-alien:int sb-win32::system-string
+                                    (function sb-alien:int
+                                              (sb-alien:c-string :external-format :ucs-2)
                                               sb-alien:system-area-pointer))
              name
              (sb-sys:int-sap 0))))
@@ -41,8 +84,9 @@ reads, and in the Win32 block (SetEnvironmentVariableW), which children inherit.
       ;; _putenv with an empty value removes, so set the Win32 value as well.
       (sb-alien:alien-funcall
        (sb-alien:extern-alien "SetEnvironmentVariableW"
-                              (function sb-alien:int sb-win32::system-string
-                                        sb-win32::system-string))
+                              (function sb-alien:int
+                                        (sb-alien:c-string :external-format :ucs-2)
+                                        (sb-alien:c-string :external-format :ucs-2)))
        name value))
     (zerop crt)))
 
@@ -64,14 +108,18 @@ reads, and in the Win32 block (SetEnvironmentVariableW), which children inherit.
   (defun %abcl-field (object class-name field-name &key static)
     "The value of FIELD-NAME, a private field of CLASS-NAME (of OBJECT, or
 static): setAccessible first, sun.misc.Unsafe when the module is closed."
+    ;; The one place that reads JDK internals (#51). No public JDK API changes
+    ;; the environment System.getenv() and ProcessBuilder children see; the
+    ;; native layer (JNA / java.lang.foreign) is tried first, and a JDK that
+    ;; closes these fields gives ENVIRONMENT-UNSUPPORTED-ERROR, never a crash.
     (let ((field (java:jcall "getDeclaredField" (java:jclass class-name) field-name)))
       (handler-case
           (progn (java:jcall "setAccessible" field t)
-                 (java:jcall "get" field (if static java:+null+ object)))
+            (java:jcall "get" field (if static java:+null+ object)))
         (error ()
           (let* ((uf (java:jcall "getDeclaredField" (java:jclass "sun.misc.Unsafe") "theUnsafe"))
                  (unsafe (progn (java:jcall "setAccessible" uf t)
-                                (java:jcall "get" uf java:+null+))))
+                           (java:jcall "get" uf java:+null+))))
             (if static
                 (java:jcall "getObject" unsafe
                             (java:jcall "staticFieldBase" unsafe field)

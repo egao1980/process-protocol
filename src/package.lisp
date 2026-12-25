@@ -59,6 +59,8 @@
            #:unset-environment-variable
            #:lisp-home
            #:fresh-image-command
+           #:use-lisp-runtime
+           #:lisp-runtime
            #:normalize-capture
            #:normalize-element-type
 
@@ -91,6 +93,7 @@
            #:command-line-word-quoted-p
            #:process-not-supported
            #:process-send-signal
+           #:environment
            #:default-external-format))
 
 (in-package #:process-protocol)

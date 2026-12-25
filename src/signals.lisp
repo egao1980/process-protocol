@@ -70,8 +70,7 @@
 (defun %os-signal-number (name)
   (let ((table (cond ((%windows-p) nil)
                      ((find :linux *features*) *linux-signal-numbers*)
-                     ((some (lambda (f) (find f *features*))
-                            '(:darwin :freebsd :openbsd :netbsd :bsd))
+                     ((uiop:featurep '(:or :darwin :freebsd :openbsd :netbsd :bsd))
                       *bsd-signal-numbers*))))
     (cdr (assoc name table :test #'eq))))
 
@@ -160,12 +159,8 @@ PROCESS-SIGNAL-ERROR with a USE-VALUE restart."
 
 (defun valid-signals ()
   "Keywords this image can name. Always includes :INT and :TERM on Unix and the Windows CRT."
-  (let ((keys '()))
-    (maphash (lambda (k v)
-               (declare (ignore v))
-               (push k keys))
-             (%ensure-signal-table))
-    (sort keys #'string< :key #'symbol-name)))
+  (sort (loop for name being the hash-keys of (%ensure-signal-table) collect name)
+        #'string<))
 
 (defun %windows-p ()
   (or (find :win32 *features*) (find :windows *features*)))
@@ -269,16 +264,27 @@ PROCESS-SIGNAL-ERROR with a USE-VALUE restart."
           (error (e)
             (warn "signal handler for ~D failed: ~A" signo e))))))
 
+  (defvar *ccl-signal-wait-p* (fboundp 'ccl::%timed-wait-for-signal)
+    "T when this CCL has the kernel function %CCL-WAIT-FOR-SIGNAL calls.")
+  (defun %ccl-wait-for-signal (signo seconds)
+    "Wait up to SECONDS for SIGNO's kernel semaphore. → (values got-it errno).
+The one use of a CCL internal (#51): CCL exports no handler API and no wait
+on its per-signal semaphores, which are the only safe way to see a signal its
+kernel handler took. Guarded by *CCL-SIGNAL-WAIT-P*."
+    (ccl::%timed-wait-for-signal signo seconds 0))
   (defun %ccl-ensure-watcher (signo)
     (unless (gethash signo *ccl-watchers*)
       (setf (gethash signo *ccl-watchers*)
             (ccl:process-run-function
              (format nil "signal ~D watcher" signo)
              (lambda ()
-               (loop (when (ccl::%timed-wait-for-signal signo 3600 0)
+               (loop (when (%ccl-wait-for-signal signo 3600)
                        (%ccl-dispatch signo))))))))
 
   (defun %ccl-install (signo handler)
+    (unless *ccl-signal-wait-p*
+      (error 'process-signal-error :signum signo
+                                   :message "this CCL has no %TIMED-WAIT-FOR-SIGNAL: signal handlers are not supported"))
     (unless (zerop (%ccl-sigaction signo (ccl:%null-ptr) (ccl:%null-ptr)))
       (error "invalid signal number ~D" signo))
     (if (member handler '(:default :ignore))
@@ -289,7 +295,7 @@ PROCESS-SIGNAL-ERROR with a USE-VALUE restart."
         (let ((saved (gethash signo *ccl-kernel-actions*)))
           (if saved
               (%ccl-sigaction signo saved (ccl:%null-ptr))
-              (multiple-value-bind (ok err) (ccl::%timed-wait-for-signal signo 0 0)
+              (multiple-value-bind (ok err) (%ccl-wait-for-signal signo 0)
                 (when (and (not ok) (eql err +einval+))
                   (error "CCL keeps signal ~D for itself" signo))
                 (let ((blob (ccl:external-call "calloc" :unsigned-long 1
@@ -364,7 +370,7 @@ PROCESS-SIGNAL-ERROR with a USE-VALUE restart."
    signals PROCESS-SIGNAL-ERROR; SIGNAL-NUMBER still works."
   (cond
     ((%windows-p) t)
-    #+(or ecl ccl) (t t)
+    #+(or ecl ccl) (t #+ecl t #+ccl *ccl-signal-wait-p*)
     #+abcl (t (and (ignore-errors (java:jclass "sun.misc.Signal")) t))
     (t (and (%sbcl-fbound :sb-sys "ENABLE-INTERRUPT") t))))
 

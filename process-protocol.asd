@@ -3,7 +3,7 @@
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "locale-protocol" "0.2.0"))
+  :depends-on ("uiop" (:version "concurrency-protocol" "0.2.0") (:version "locale-protocol" "0.2.0"))
 
   :serial t
   :pathname "src"
@@ -33,6 +33,7 @@
                (:file "exit-test")
                (:file "command-line-test")
                (:file "runtime-test")
+               (:file "runtime-explicit-test")
                (:file "encoding-default-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)

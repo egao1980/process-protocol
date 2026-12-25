@@ -8,65 +8,42 @@
 (defparameter *child-timeout* 180
   "Seconds a child Lisp may run (ECL and ABCL may compile on a cold cache).")
 
-(defun %native-file (pathname)
-  "Native namestring of PATHNAME when it names an existing file, else NIL."
-  (let ((p (and pathname (ignore-errors (probe-file pathname)))))
-    (and p (not (uiop:directory-pathname-p p)) (uiop:native-namestring p))))
-
-(defun %absolute-file (name)
-  "NAME (a string) when it is an absolute path to an existing file, else NIL."
-  (and (stringp name)
-       (uiop:absolute-pathname-p (uiop:parse-native-namestring name))
-       (%native-file (uiop:parse-native-namestring name))))
-
 (defun %child-lisp-command (script)
   "argv that runs SCRIPT in a fresh Lisp of this implementation, with no
    init files and no debugger. → argv, or (values NIL reason)."
   (declare (ignorable script))
-  #+sbcl
-  (let ((runtime (%native-file sb-ext:*runtime-pathname*))
-        (core (%native-file sb-ext:*core-pathname*)))
-    (if (and runtime core)
-        (list runtime "--core" core "--noinform" "--no-sysinit" "--no-userinit"
-              "--disable-debugger" "--load" script)
-        (values nil "SBCL runtime or core not found")))
-  #+ccl
-  (let ((kernel (%absolute-file (first ccl:*command-line-argument-list*)))
-        (image (%native-file ccl:*heap-image-name*)))
-    (if (and kernel image)
-        (list kernel "--image-name" image "--no-init" "--quiet" "--batch"
-              "--load" script)
-        (values nil "CCL kernel (absolute argv[0]) or heap image not found")))
-  #+ecl
-  (let ((ecl (%absolute-file (si:argv 0))))
-    (if ecl
-        (list ecl "--norc" "--load" script)
-        (values nil "ECL executable (absolute argv[0]) not found")))
-  #+abcl
-  (let* ((home (java:jstatic "getProperty" "java.lang.System" "java.home"))
-         (classpath (java:jstatic "getProperty" "java.lang.System" "java.class.path"))
-         (java (or (%native-file (merge-pathnames "bin/java" (uiop:ensure-directory-pathname home)))
-                   (%native-file (merge-pathnames "bin/java.exe" (uiop:ensure-directory-pathname home))))))
-    (if (and java (plusp (length classpath)))
-        (list java "-cp" classpath "org.armedbear.lisp.Main"
-              "--noinit" "--noinform" "--batch" "--load" script)
-        (values nil "JVM or ABCL class path not found")))
-  ;; Miser: the child gets this image's module directories, where REQUIRE
-  ;; finds ASDF.
+  ;; Miser: FRESH-IMAGE-COMMAND does not cover it yet. The child gets this
+  ;; image's module directories, where REQUIRE finds ASDF.
   #+miser
-  (let ((miser (%native-file (miser-sys:executable-pathname))))
+  (let ((miser (probe-file (miser-sys:executable-pathname))))
     (if miser
-        (list miser "-e" (with-standard-io-syntax
-                             (format nil "(setf miser-ext:*module-directories* '~S)"
-                                     miser-ext:*module-directories*))
+        (list (uiop:native-namestring miser)
+              "-e" (with-standard-io-syntax
+                       (format nil "(setf miser-ext:*module-directories* '~S)"
+                               miser-ext:*module-directories*))
               "-l" script)
         (values nil "Miser executable not found")))
-  #-(or sbcl ccl ecl abcl miser)
-  (values nil (format nil "no child launcher for ~A" (lisp-implementation-type))))
+  #-miser
+  (let ((argv (process-protocol:fresh-image-command)))
+    (if argv
+        (append argv (child-load-args script))
+        (values nil (format nil "no fresh-image-command for ~A" (lisp-implementation-type))))))
 
 (defun %asd-file ()
   (uiop:native-namestring
    (asdf:system-source-file (asdf:find-system "process-protocol"))))
+
+(defun %child-registry ()
+  "(:source-registry …) for a child: this checkout and the directories of
+   process-protocol's dependencies in this image."
+  `(:source-registry
+    (:directory ,(uiop:native-namestring (uiop:pathname-directory-pathname (%asd-file))))
+    ,@(loop for name in '("concurrency-protocol" #+miser "miser-thread")
+            for system = (asdf:find-system name nil)
+            when system
+              collect `(:directory ,(uiop:native-namestring
+                                     (asdf:system-source-directory system))))
+    :ignore-inherited-configuration))
 
 (defun %scratch-directory ()
   (let ((dir (uiop:ensure-directory-pathname
@@ -105,8 +82,7 @@
                                          :external-format :utf-8)
                (let ((*package* (find-package "CL-USER")))
                  (format out "(require :asdf)~%")
-                 (format out "(asdf:initialize-source-registry '(:source-registry (:directory ~S) :ignore-inherited-configuration))~%"
-                         (uiop:native-namestring (uiop:pathname-directory-pathname (%asd-file))))
+                 (format out "(asdf:initialize-source-registry '~S)~%" (%child-registry))
                  (format out "(let ((*compile-verbose* nil) (*load-verbose* nil) (*compile-print* nil)) (asdf:load-system \"process-protocol\"))~%")
                  (format out "(defun cl-user::mark (x) (with-open-file (s (uiop:parse-native-namestring ~S) :direction :output :if-exists :append :if-does-not-exist :create) (format s \"~~A~~%\" x)))~%"
                          (uiop:native-namestring marker))
@@ -184,6 +160,34 @@
            (ng (member a (process-protocol:exit-hooks)) "one remove takes it out"))
       (process-protocol:remove-exit-hook a)
       (process-protocol:remove-exit-hook b))))
+
+(deftest exit-hooks-concurrent-add-and-remove
+  ;; #26: threads adding and removing distinct hooks at once lose none.
+  (when (process-protocol:exit-hooks-supported-p)
+    (let* ((threads 8) (per 200)
+           (hooks (loop repeat threads
+                        collect (loop for i below per collect (let ((i i)) (lambda () i)))))
+           (before (process-protocol:exit-hooks)))
+      (unwind-protect
+           (let ((workers
+                   (loop for mine in hooks
+                         collect (let ((mine mine))
+                                   (concurrency-protocol:make-thread
+                                    (lambda ()
+                                      (dolist (h mine) (process-protocol:add-exit-hook h))
+                                      (loop for h in mine for i from 0
+                                            when (oddp i) do (process-protocol:remove-exit-hook h)))
+                                    :name "exit-hook-worker")))))
+             (mapc #'concurrency-protocol:join-thread workers)
+             (let ((now (process-protocol:exit-hooks))
+                   (kept (loop for mine in hooks
+                               append (loop for h in mine for i from 0 when (evenp i) collect h))))
+               (ok (= (+ (length before) (length kept)) (length now))
+                   "exactly the hooks kept, no lost add or remove")
+               (ok (every (lambda (h) (member h now)) kept))
+               (ok (every (lambda (h) (member h now)) before) "earlier hooks stay")))
+        (dolist (mine hooks)
+          (dolist (h mine) (process-protocol:remove-exit-hook h)))))))
 
 (deftest exit-hooks-returns-a-fresh-list
   (let ((a (lambda () :a)))

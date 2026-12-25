@@ -9,6 +9,9 @@
 (defvar *exit-hooks* '()
   "Registered exit hooks, newest first.")
 
+(defvar *exit-hooks-lock* (concurrency-protocol:make-lock :name "process-protocol exit hooks")
+  "Guards every change to *EXIT-HOOKS* (#26). A DEFVAR so a reload keeps it.")
+
 (defun exit-hooks-supported-p ()
   "T when exit hooks run at a normal exit in this Lisp: SBCL, CCL, ECL, ABCL, Miser."
   #+(or sbcl ccl ecl abcl miser) t
@@ -23,19 +26,22 @@
   (error 'process-error
          :message (format nil "exit hooks are not supported on ~A"
                           (lisp-implementation-type)))
-  (unless (member hook *exit-hooks* :test #'eql)
-    (push hook *exit-hooks*))
+  (concurrency-protocol:with-lock (*exit-hooks-lock*)
+    (unless (member hook *exit-hooks* :test #'eql)
+      (push hook *exit-hooks*)))
   hook)
 
 (defun remove-exit-hook (hook)
   "Take HOOK out of the exit hooks. -> T if it was registered, else NIL."
-  (when (member hook *exit-hooks* :test #'eql)
-    (setf *exit-hooks* (remove hook *exit-hooks* :test #'eql))
-    t))
+  (concurrency-protocol:with-lock (*exit-hooks-lock*)
+    (when (member hook *exit-hooks* :test #'eql)
+      (setf *exit-hooks* (remove hook *exit-hooks* :test #'eql))
+      t)))
 
 (defun exit-hooks ()
   "A fresh list of the exit hooks, in run order (newest first)."
-  (copy-list *exit-hooks*))
+  (concurrency-protocol:with-lock (*exit-hooks-lock*)
+    (copy-list *exit-hooks*)))
 
 (defun %report-hook-failure (hook condition)
   (ignore-errors
@@ -49,7 +55,8 @@
 (defun %run-exit-hooks ()
   "Run the exit hooks once. A SERIOUS-CONDITION in a hook is one line on
    *ERROR-OUTPUT*; the others still run. Hooks added meanwhile are dropped."
-  (let ((hooks (shiftf *exit-hooks* '())))
+  (let ((hooks (concurrency-protocol:with-lock (*exit-hooks-lock*)
+                 (shiftf *exit-hooks* '()))))
     (dolist (hook hooks)
       (handler-case (funcall hook)
         (serious-condition (c) (%report-hook-failure hook c))))))
@@ -169,4 +176,7 @@
   nil)
 
 (%install-exit-entry)
-(%install-user-interrupt)
+;; A failed install must not stop the system from loading (#26).
+(handler-case (%install-user-interrupt)
+  (process-signal-error (e)
+    (warn "process-protocol: Ctrl-C does not signal USER-INTERRUPT: ~a" e)))
