@@ -38,7 +38,7 @@
    process-protocol's dependencies in this image."
   `(:source-registry
     (:directory ,(uiop:native-namestring (uiop:pathname-directory-pathname (%asd-file))))
-    ,@(loop for name in '("concurrency-protocol" #+miser "miser-thread")
+    ,@(loop for name in '("concurrency-protocol" "locale-protocol" #+miser "miser-thread")
             for system = (asdf:find-system name nil)
             when system
               collect `(:directory ,(uiop:native-namestring

@@ -1,9 +1,9 @@
 (defsystem "process-protocol"
-  :version "0.16.0"
+  :version "0.17.0"
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ("uiop" (:version "concurrency-protocol" "0.2.0"))
+  :depends-on ("uiop" (:version "concurrency-protocol" "0.2.0") (:version "locale-protocol" "0.2.0"))
 
   :serial t
   :pathname "src"
@@ -20,7 +20,7 @@
   :in-order-to ((test-op (test-op "process-protocol/tests"))))
 
 (defsystem "process-protocol/tests"
-  :depends-on ("process-protocol" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2") "uiop")
+  :depends-on ("process-protocol" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2") (:version "locale-protocol" "0.2.0") "uiop")
   :pathname "tests"
   :serial t
   :components ((:file "package")
@@ -33,7 +33,8 @@
                (:file "exit-test")
                (:file "command-line-test")
                (:file "runtime-test")
-               (:file "runtime-explicit-test"))
+               (:file "runtime-explicit-test")
+               (:file "encoding-default-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

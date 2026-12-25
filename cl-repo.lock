@@ -2,6 +2,9 @@
 ((:system "concurrency-protocol" :version "0.2.0" :index-digest
   "sha256:97eb1515baad40e0a985783f08dc602bd6d22c1f4bdbc4c35e19ab983060c522"
   :registry "https://ghcr.io")
+ (:system "locale-protocol" :version "0.2.0" :index-digest
+  "sha256:0bb6368e1587d29dc589bac6a5f598836ae346f2ad47daf7f919ef599ca42ed4"
+  :registry "https://ghcr.io")
  (:system "rove" :version "0.15.1" :index-digest
   "sha256:352f0c047606faff941e6b55372ac032a2ff8d754965e9ffd2b2d4e9f208b3aa"
   :registry "https://ghcr.io")
@@ -11,4 +14,4 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("process-protocol.asd"
-   "sha256:ac8a28029ec04622173617a9ffdfe4b7af07fe266677883950b2330e9cc4ef90")))
+   "sha256:448439f650994f8c967641d18dcee4f4500d8fd36c70677848dd61f180cd4586")))

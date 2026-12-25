@@ -37,7 +37,12 @@ own stdin / stdout / stderr as they are, so a terminal stays a terminal (an
 $EDITOR, a pager). Nothing is captured: that stream's value is NIL. Only a
 backend with BACKEND-SUPPORTS-P :INHERIT-STDIO takes it; NORMALIZE-CAPTURE
 refuses it, so an older backend signals PROCESS-ERROR instead of capturing.
-EXTERNAL-FORMAT: encoding for string INPUT / :STRING capture, default :UTF-8.
+EXTERNAL-FORMAT: encoding for string INPUT / :STRING capture. Left out, the
+backend uses (DEFAULT-EXTERNAL-FORMAT), the current locale's :ENCODING, read at
+the call; an explicit value wins. The backend maps the IANA keyword to its own
+external format through encoding-protocol. :OCTETS capture and octet INPUT are
+never decoded. Line ends pass through untranslated. The child's LANG / LC_ALL
+are not read or changed.
 ENV / ENV-MODE: see MERGE-ENVIRONMENT. ENV entries are (name . value) or
 \"NAME=VALUE\"; :MERGE (default) adds to the inherited environment, NIL value
 unsets; :REPLACE gives the child exactly ENV. Program lookup uses the parent's
@@ -77,7 +82,9 @@ is NIL. Needs BACKEND-SUPPORTS-P :INHERIT-STDIO, as in BACKEND-RUN.
 ELEMENT-TYPE: CHARACTER (default) or :OCTETS / (UNSIGNED-BYTE 8) → the pipe
 streams accept READ-BYTE / WRITE-BYTE / READ-SEQUENCE / WRITE-SEQUENCE on
 octet vectors with no decoding (they may also be bivalent, e.g. SBCL).
-EXTERNAL-FORMAT applies to character streams (default :UTF-8).
+EXTERNAL-FORMAT applies to character streams. Left out, the backend uses
+(DEFAULT-EXTERNAL-FORMAT) read at the call; an explicit value wins; octet pipes
+are unaffected; line ends pass through untranslated (see BACKEND-RUN).
 ENV / ENV-MODE: as BACKEND-RUN.
 PROCESS-GROUP: NIL (default, the 0.3 behaviour) or T → start the child so that
 PROCESS-KILL :TREE T reaches it and every descendant (see PROCESS-KILL). On

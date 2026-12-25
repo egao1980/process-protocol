@@ -93,6 +93,7 @@
            #:command-line-word-quoted-p
            #:process-not-supported
            #:process-send-signal
-           #:environment))
+           #:environment
+           #:default-external-format))
 
 (in-package #:process-protocol)

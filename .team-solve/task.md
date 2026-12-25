@@ -1,13 +1,15 @@
 ---
 system: process-protocol
 test-system: process-protocol/tests
-brief: runtime-brief.md
+brief: encoding-brief.md
 ---
 
-# process-protocol#50: explicit runtime, core and home
+# process-protocol#48: text pipes default to the locale's encoding
 
-Implement `use-lisp-runtime` and `lisp-runtime` (exported from `process-protocol`), and make `fresh-image-command` and `lisp-home` honour them, as in `runtime-brief.md`, section "Explicit runtime (#50)". Locked decisions there stay locked.
+Implement `default-external-format` (exported from `process-protocol`) as in `encoding-brief.md`. Locked decisions there stay locked.
 
-- Code goes in `src/runtime.lisp`; exports in `src/package.lisp`; a README row under the runtime section; the next minor version in the `.asd` (new API; check origin/main first, another bundle may have taken 0.15.0).
-- The spec is `tests/runtime-explicit-test.lisp`; existing tests stay green.
-- Verify on SBCL; the `#+ccl` case runs with `CL_REPOSITORY_LISP=ccl-bin/1.14`.
+- Add `(:version "locale-protocol" "0.2.0")` to the `process-protocol` system's `:depends-on` (the test system already has it).
+- Update the `backend-run` / `backend-launch` docstrings and the README `:output` / `:external-format` rows: the default is `(default-external-format)`, no line-end translation.
+- The spec is `tests/encoding-default-test.lisp`; existing tests stay green.
+- Next minor version in the `.asd` (check origin/main first).
+- File the backend half on process-backend-uiop (use the default; map the keyword through encoding-protocol).
