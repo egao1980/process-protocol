@@ -8,61 +8,26 @@
 (defparameter *child-timeout* 180
   "Seconds a child Lisp may run (ECL and ABCL may compile on a cold cache).")
 
-(defun %native-file (pathname)
-  "Native namestring of PATHNAME when it names an existing file, else NIL."
-  (let ((p (and pathname (ignore-errors (probe-file pathname)))))
-    (and p (not (uiop:directory-pathname-p p)) (uiop:native-namestring p))))
-
-(defun %absolute-file (name)
-  "NAME (a string) when it is an absolute path to an existing file, else NIL."
-  (and (stringp name)
-       (uiop:absolute-pathname-p (uiop:parse-native-namestring name))
-       (%native-file (uiop:parse-native-namestring name))))
-
 (defun %child-lisp-command (script)
   "argv that runs SCRIPT in a fresh Lisp of this implementation, with no
    init files and no debugger. → argv, or (values NIL reason)."
   (declare (ignorable script))
-  #+sbcl
-  (let ((runtime (%native-file sb-ext:*runtime-pathname*))
-        (core (%native-file sb-ext:*core-pathname*)))
-    (if (and runtime core)
-        (list runtime "--core" core "--noinform" "--no-sysinit" "--no-userinit"
-              "--disable-debugger" "--load" script)
-        (values nil "SBCL runtime or core not found")))
-  #+ccl
-  (let ((kernel (%absolute-file (first ccl:*command-line-argument-list*)))
-        (image (%native-file ccl:*heap-image-name*)))
-    (if (and kernel image)
-        (list kernel "--image-name" image "--no-init" "--quiet" "--batch"
-              "--load" script)
-        (values nil "CCL kernel (absolute argv[0]) or heap image not found")))
-  #+ecl
-  (let ((ecl (%absolute-file (si:argv 0))))
-    (if ecl
-        (list ecl "--norc" "--load" script)
-        (values nil "ECL executable (absolute argv[0]) not found")))
-  #+abcl
-  (let* ((home (java:jstatic "getProperty" "java.lang.System" "java.home"))
-         (classpath (java:jstatic "getProperty" "java.lang.System" "java.class.path"))
-         (java (or (%native-file (merge-pathnames "bin/java" (uiop:ensure-directory-pathname home)))
-                   (%native-file (merge-pathnames "bin/java.exe" (uiop:ensure-directory-pathname home))))))
-    (if (and java (plusp (length classpath)))
-        (list java "-cp" classpath "org.armedbear.lisp.Main"
-              "--noinit" "--noinform" "--batch" "--load" script)
-        (values nil "JVM or ABCL class path not found")))
-  ;; Miser: the child gets this image's module directories, where REQUIRE
-  ;; finds ASDF.
+  ;; Miser: FRESH-IMAGE-COMMAND does not cover it yet. The child gets this
+  ;; image's module directories, where REQUIRE finds ASDF.
   #+miser
-  (let ((miser (%native-file (miser-sys:executable-pathname))))
+  (let ((miser (probe-file (miser-sys:executable-pathname))))
     (if miser
-        (list miser "-e" (with-standard-io-syntax
-                             (format nil "(setf miser-ext:*module-directories* '~S)"
-                                     miser-ext:*module-directories*))
+        (list (uiop:native-namestring miser)
+              "-e" (with-standard-io-syntax
+                       (format nil "(setf miser-ext:*module-directories* '~S)"
+                               miser-ext:*module-directories*))
               "-l" script)
         (values nil "Miser executable not found")))
-  #-(or sbcl ccl ecl abcl miser)
-  (values nil (format nil "no child launcher for ~A" (lisp-implementation-type))))
+  #-miser
+  (let ((argv (process-protocol:fresh-image-command)))
+    (if argv
+        (append argv (child-load-args script))
+        (values nil (format nil "no fresh-image-command for ~A" (lisp-implementation-type))))))
 
 (defun %asd-file ()
   (uiop:native-namestring
