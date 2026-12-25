@@ -90,6 +90,7 @@
            #:command-line-word-end
            #:command-line-word-quoted-p
            #:process-not-supported
-           #:process-send-signal))
+           #:process-send-signal
+           #:environment))
 
 (in-package #:process-protocol)

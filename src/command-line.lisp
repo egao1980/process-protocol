@@ -5,47 +5,24 @@
 ;;; The CreateProcess program search for an unquoted path with spaces is
 ;;; cl-stack-pathlib's RESOLVE-COMMAND-LINE, built on COMMAND-LINE-WORDS.
 
-(defclass command-line-word ()
-  ((text :initarg :text :reader %word-text
-         :documentation "The argument, as PARSE-COMMAND-LINE returns it.")
-   (start :initarg :start :reader %word-start
-          :documentation "Index in the input of the word's first character (an opening quote included).")
-   (end :initarg :end :reader %word-end
-        :documentation "Index after the word's last character (a closing quote included; an open quote: the input's length).")
-   (quoted-p :initarg :quoted-p :reader %word-quoted-p
-             :documentation "True when the word's raw text holds a quoting or escaping character of its syntax."))
-  (:documentation "One word of a command line: its argument text, its raw span in the
+(defstruct (command-line-word
+            (:constructor %make-command-line-word (text start end quoted-p))
+            (:copier nil)
+            (:predicate nil))
+  "One word of a command line: its argument text, its raw span in the
 input and whether it was quoted. For an unquoted word the text is exactly
 (SUBSEQ input START END). Read it with COMMAND-LINE-WORD-TEXT, -START, -END
-and -QUOTED-P."))
-
-;;; The exported readers are plain functions, not slot generics: the exported
-;;; generics of this package are the backend protocol (tests freeze their
-;;; shapes), and nothing should specialise these.
-
-(defun command-line-word-text (word)
-  "The argument WORD stands for, as PARSE-COMMAND-LINE returns it."
-  (%word-text word))
-
-(defun command-line-word-start (word)
-  "Index in the input of WORD's first character (an opening quote included)."
-  (%word-start word))
-
-(defun command-line-word-end (word)
-  "Index after WORD's last character (a closing quote included; for a quote
-left open, the input's length)."
-  (%word-end word))
-
-(defun command-line-word-quoted-p (word)
-  "True when WORD's raw text holds a quoting or escaping character of its
-syntax (:POSIX ' \" \\, :WINDOWS \" only)."
-  (%word-quoted-p word))
+and -QUOTED-P (plain functions: nothing specialises them)."
+  (text "" :type string :read-only t)
+  (start 0 :type (integer 0) :read-only t)
+  (end 0 :type (integer 0) :read-only t)
+  (quoted-p nil :read-only t))
 
 (defmethod print-object ((word command-line-word) stream)
   (print-unreadable-object (word stream :type t)
     (format stream "~s ~d-~d~:[~; quoted~]"
-            (%word-text word) (%word-start word)
-            (%word-end word) (%word-quoted-p word))))
+            (command-line-word-text word) (command-line-word-start word)
+            (command-line-word-end word) (command-line-word-quoted-p word))))
 
 (define-condition command-line-syntax-error (process-error)
   ((%string :initarg :string :reader %syntax-error-string
@@ -75,8 +52,7 @@ program, since arguments may hold tokens (process-protocol#29).")
   (%syntax-error-position condition))
 
 (defun %make-word (out start end quoted)
-  (make-instance 'command-line-word :text (get-output-stream-string out)
-                                    :start start :end end :quoted-p quoted))
+  (%make-command-line-word (get-output-stream-string out) start end (and quoted t)))
 
 (defun %posix-blank-p (char)
   (member char '(#\Space #\Tab #\Newline #\Return)))
@@ -84,126 +60,137 @@ program, since arguments may hold tokens (process-protocol#29).")
 (defun %windows-blank-p (char)
   (member char '(#\Space #\Tab)))
 
-(defun %posix-words (string)
-  "Words of STRING under sh word rules, without expansion."
-  (let ((n (length string))
-        (i 0)
-        (words '())
-        (out (make-string-output-stream)))
-    (flet ((unterminated (open)
-             (error 'command-line-syntax-error :string string :position open
-                                               :command string))
-           (continuation-p (k)
-             (and (< (1+ k) n)
-                  (char= (char string k) #\\)
-                  (char= (char string (1+ k)) #\Newline))))
-      (loop
-        ;; Blanks and line continuations between words start no word.
-        (loop while (< i n)
-              do (cond ((%posix-blank-p (char string i)) (incf i))
-                       ((continuation-p i) (incf i 2))
-                       (t (return))))
-        (when (>= i n)
-          (return (nreverse words)))
-        (let ((start i)
-              (quoted nil))
-          (loop while (and (< i n) (not (%posix-blank-p (char string i))))
-                do (let ((c (char string i)))
-                     (case c
-                       (#\'
-                        (setf quoted t)
-                        (let ((close (position #\' string :start (1+ i))))
-                          (unless close
-                            (unterminated i))
-                          (write-string string out :start (1+ i) :end close)
-                          (setf i (1+ close))))
-                       (#\"
-                        (setf quoted t)
-                        (let ((open i))
-                          (incf i)
-                          (loop
-                            (when (>= i n)
-                              (unterminated open))
-                            (let ((d (char string i)))
-                              (cond ((char= d #\")
-                                     (incf i)
-                                     (return))
-                                    ((and (char= d #\\)
-                                          (< (1+ i) n)
-                                          (member (char string (1+ i))
-                                                  '(#\" #\\ #\$ #\` #\Newline)))
-                                     (unless (char= (char string (1+ i)) #\Newline)
-                                       (write-char (char string (1+ i)) out))
-                                     (incf i 2))
-                                    (t
-                                     (write-char d out)
-                                     (incf i)))))))
-                       (#\\
-                        (setf quoted t)
-                        (cond ((= (1+ i) n)
-                               (write-char #\\ out)
-                               (incf i))
-                              ((char= (char string (1+ i)) #\Newline)
-                               (incf i 2))
-                              (t
-                               (write-char (char string (1+ i)) out)
-                               (incf i 2))))
-                       (t
-                        (write-char c out)
-                        (incf i)))))
-          (push (%make-word out start i quoted) words))))))
-
-(defun %windows-words (string)
-  "Words of STRING under the MSVC CRT / CommandLineToArgvW rules."
+(defun %scan-words (string blank-p read-word &key skip)
+  "Words of STRING as COMMAND-LINE-WORDs. Between words, characters that
+BLANK-P accepts are skipped, and so is whatever SKIP (string index → next index
+or NIL) passes over. READ-WORD (string start out) writes one word's text to
+OUT and returns (values end quoted)."
   (let ((n (length string))
         (i 0)
         (words '())
         (out (make-string-output-stream)))
     (loop
-      (loop while (and (< i n) (%windows-blank-p (char string i)))
-            do (incf i))
+      (loop while (< i n)
+            do (let ((next (and skip (funcall skip string i))))
+                 (cond ((funcall blank-p (char string i)) (incf i))
+                       (next (setf i next))
+                       (t (return)))))
       (when (>= i n)
         (return (nreverse words)))
-      (let ((start i)
-            (quoted nil)
-            (in-quotes nil))
+      (let ((start i))
+        (multiple-value-bind (end quoted) (funcall read-word string start out)
+          (push (%make-word out start end quoted) words)
+          (setf i end))))))
+
+(defun %posix-continuation (string i)
+  "sh line continuation (backslash newline) at I: the index after it, or NIL."
+  (and (< (1+ i) (length string))
+       (char= (char string i) #\\)
+       (char= (char string (1+ i)) #\Newline)
+       (+ i 2)))
+
+(defun %posix-word (string start out)
+  "One word under sh word rules, without expansion. → (values end quoted)."
+  (let ((n (length string))
+        (quoted nil))
+    (labels ((unterminated (open)
+               (error 'command-line-syntax-error :string string :position open
+                                                 :command string))
+             (single-quote (i)
+               ;; '…': every character as is, up to the next '.
+               (let ((close (position #\' string :start (1+ i))))
+                 (unless close
+                   (unterminated i))
+                 (write-string string out :start (1+ i) :end close)
+                 (1+ close)))
+             (double-quote (i)
+               ;; "…": backslash escapes only " \ $ ` and newline.
+               (let ((open i))
+                 (incf i)
+                 (loop
+                   (when (>= i n)
+                     (unterminated open))
+                   (let ((d (char string i)))
+                     (cond ((char= d #\")
+                            (return (1+ i)))
+                           ((and (char= d #\\)
+                                 (< (1+ i) n)
+                                 (member (char string (1+ i)) '(#\" #\\ #\$ #\` #\Newline)))
+                            (unless (char= (char string (1+ i)) #\Newline)
+                              (write-char (char string (1+ i)) out))
+                            (incf i 2))
+                           (t
+                            (write-char d out)
+                            (incf i)))))))
+             (backslash (i)
+               ;; \c: c as is; backslash newline: nothing; a final backslash: itself.
+               (cond ((= (1+ i) n)
+                      (write-char #\\ out)
+                      (1+ i))
+                     ((char= (char string (1+ i)) #\Newline)
+                      (+ i 2))
+                     (t
+                      (write-char (char string (1+ i)) out)
+                      (+ i 2)))))
+      (let ((i start))
+        (loop while (and (< i n) (not (%posix-blank-p (char string i))))
+              do (let ((c (char string i)))
+                   (setf i (case c
+                             (#\' (setf quoted t) (single-quote i))
+                             (#\" (setf quoted t) (double-quote i))
+                             (#\\ (setf quoted t) (backslash i))
+                             (t (write-char c out) (1+ i))))))
+        (values i quoted)))))
+
+(defun %posix-words (string)
+  "Words of STRING under sh word rules, without expansion."
+  (%scan-words string #'%posix-blank-p #'%posix-word :skip #'%posix-continuation))
+
+(defun %windows-word (string start out)
+  "One word under the MSVC CRT / CommandLineToArgvW rules. → (values end quoted)."
+  (let ((n (length string))
+        (quoted nil)
+        (in-quotes nil))
+    (labels ((backslash-run (i)
+               ;; 2n+1 backslashes and a quote: n backslashes and a literal quote;
+               ;; 2n and a quote: n backslashes, the quote is read next;
+               ;; not before a quote: all of them as is.
+               (let* ((j (or (position-if-not (lambda (ch) (char= ch #\\)) string :start i)
+                             n))
+                      (k (- j i)))
+                 (cond ((and (< j n) (char= (char string j) #\"))
+                        (dotimes (x (floor k 2))
+                          (write-char #\\ out))
+                        (cond ((oddp k)
+                               (write-char #\" out)
+                               (setf quoted t)
+                               (1+ j))
+                              (t j)))
+                       (t
+                        (dotimes (x k)
+                          (write-char #\\ out))
+                        j))))
+             (quote-mark (i)
+               ;; " toggles quoting; "" inside quotes is one literal ".
+               (setf quoted t)
+               (cond ((and in-quotes (< (1+ i) n) (char= (char string (1+ i)) #\"))
+                      (write-char #\" out)
+                      (+ i 2))
+                     (t
+                      (setf in-quotes (not in-quotes))
+                      (1+ i)))))
+      (let ((i start))
         (loop while (and (< i n)
                          (or in-quotes (not (%windows-blank-p (char string i)))))
               do (let ((c (char string i)))
-                   (cond ((char= c #\\)
-                          (let* ((j (or (position-if-not (lambda (ch) (char= ch #\\))
-                                                         string :start i)
-                                        n))
-                                 (k (- j i)))
-                            (cond ((and (< j n) (char= (char string j) #\"))
-                                   ;; 2n+1: n backslashes and a literal quote;
-                                   ;; 2n: n backslashes, the quote is handled next.
-                                   (dotimes (x (floor k 2))
-                                     (write-char #\\ out))
-                                   (cond ((oddp k)
-                                          (write-char #\" out)
-                                          (setf quoted t
-                                                i (1+ j)))
-                                         (t
-                                          (setf i j))))
-                                  (t
-                                   (dotimes (x k)
-                                     (write-char #\\ out))
-                                   (setf i j)))))
-                         ((char= c #\")
-                          (setf quoted t)
-                          (cond ((and in-quotes
-                                      (< (1+ i) n)
-                                      (char= (char string (1+ i)) #\"))
-                                 (write-char #\" out)
-                                 (incf i 2))
-                                (t
-                                 (setf in-quotes (not in-quotes))
-                                 (incf i))))
-                         (t
-                          (write-char c out)
-                          (incf i)))))
-        (push (%make-word out start i quoted) words)))))
+                   (setf i (cond ((char= c #\\) (backslash-run i))
+                                 ((char= c #\") (quote-mark i))
+                                 (t (write-char c out) (1+ i))))))
+        (values i quoted)))))
+
+(defun %windows-words (string)
+  "Words of STRING under the MSVC CRT / CommandLineToArgvW rules."
+  (%scan-words string #'%windows-blank-p #'%windows-word))
 
 (defun command-line-words (string &key (syntax (if (windows-p) :windows :posix)))
   "The words of the command line STRING, in order, as COMMAND-LINE-WORD instances
@@ -223,3 +210,23 @@ COMMAND-LINE-SYNTAX-ERROR."
 NIL for a blank one. Same as the texts of COMMAND-LINE-WORDS, with the same
 SYNTAX and conditions."
   (mapcar #'command-line-word-text (command-line-words string :syntax syntax)))
+
+(defun %command-program (command)
+  "The program name of COMMAND (a list's first element; for a string, its first
+word as PARSE-COMMAND-LINE reads it) for condition reports. Arguments are left
+out: they may hold tokens (egao1980/process-protocol#29). The full command
+stays in the COMMAND slot."
+  (let ((program (if (consp command) (first command) command)))
+    (cond ((null program) nil)
+          ((and (stringp command)
+                (first (handler-case (parse-command-line command)
+                         (command-line-syntax-error () nil)))))
+          (t
+           ;; A list's first element, or a string that does not parse: the
+           ;; raw text up to the first blank.
+           (let* ((text (princ-to-string program))
+                  (start (or (position-if-not #'%posix-blank-p text) (length text))))
+             (if (consp command)
+                 text
+                 (subseq text start (or (position-if #'%posix-blank-p text :start start)
+                                        (length text)))))))))

@@ -32,6 +32,7 @@ RPC framing is **not** here — see [`rpc-protocol`](https://github.com/egao1980
 | `:timeout` (`run`, `wait`) | Seconds. Expiry signals `process-timeout-error` (`process-error-command`, `process-timeout-error-timeout`, `process-timeout-error-process`) with a `continue` restart that waits another `:timeout` seconds. `run` kills the child when control leaves it any other way; `wait` leaves it alive. |
 | `:output-limit` (`run`, 0.10.0) | Bytes kept per captured stream, or `nil` (default, no limit). Past it the backend closes its end of the pipe: the child gets SIGPIPE / EPIPE, as with `| head -c N`. The fourth value of `run` lists the streams that were cut (`:output`, `:error-output`), or `nil`. `supports-p :output-limit` tells whether a backend honours it. |
 | `:shell t` (`run`, `launch`) | The command must be a string. A list with `:shell t` signals `process-error` (0.10.0): joining it would let shell syntax inside an element run. |
+| `:inherit` (`:input`, `:output`, `:error-output`; `run`, `launch`; 0.15.0) | The child uses this process's own stdin / stdout / stderr as they are: a terminal stays a terminal (an `$EDITOR`, a pager). Nothing is captured (`run` returns `nil` for that stream, the `launch` handle's stream reader is `nil`). Only backends with `supports-p :inherit-stdio`; others refuse it (`run`: `process-error`). The backend half is process-backend-uiop work. |
 
 Backend failures are `process-error`; a wrapped implementation condition is in `process-error-cause`. Condition reports name the program only, never its arguments (they may hold tokens); the full command is in `process-error-command`.
 
@@ -90,7 +91,7 @@ extra keywords to `process-kill`. Keep all published generic functions unchanged
 | `:process-group t` (`launch`, `run`) | Start the child so a tree kill reaches its descendants. Unix: the child leads a new process group. Default `nil` keeps the 0.3 behaviour. A backend that cannot honour it signals `process-group-error` instead of launching a lone child. |
 | `kill h :tree t` | Stop the child and its descendants. Unix: `killpg` on the child's group (SIGTERM, or SIGKILL with `:force t`) — reaches grandchildren even after the shell exited; a descendant that left the group (`setsid`, a pty) is not reached. Windows: always forced. A job object assigned at launch reaches every descendant, also after the child exited (`process-backend-uiop` on SBCL). `taskkill /T /F /PID` (the fallback) walks parent pids at kill time and misses orphans whose parent already exited, which includes programs exec'd by an MSYS / Cygwin shell such as Git for Windows `sh`. On a handle launched without `:process-group t`: `process-group-error` with a `continue` restart that kills the direct child only. |
 | `pid h` / `process-pid` | OS pid of the direct child (positive integer), or `nil` if the backend cannot tell. |
-| `supports-p cap` / `backend-supports-p` | Capability query: `:process-group`, `:pid`, `:output-limit`. Unknown capabilities are `nil`. |
+| `supports-p cap` / `backend-supports-p` | Capability query: `:process-group`, `:pid`, `:output-limit`, `:inherit-stdio`. Unknown capabilities are `nil`. |
 
 Windows job objects: UIOP / SBCL cannot create the child suspended, so the job is assigned right after `CreateProcess`; a grandchild started before that escapes it. The backend uses kernel32 through `sb-alien`, so no native library is needed (egao1980/process-backend-uiop#13).
 
@@ -116,6 +117,12 @@ UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) b
 (stack-process:environment-variable "LC_ALL")             ; → "C"
 (stack-process:unset-environment-variable "LC_ALL")       ; → T (NIL when it was not set)
 (setf (stack-process:environment-variable "LC_ALL") nil)  ; also removes
+```
+
+`environment` (0.15.0) lists the whole environment as `"NAME=VALUE"` strings, the `:base` that `merge-environment` takes. SBCL `sb-ext:posix-environ`, CCL the C `environ`, ECL `ext:environ`, ABCL `System.getenv()`, Miser `miser-sys:environment`; elsewhere `environment-unsupported-error`.
+
+```lisp
+(stack-process:merge-environment '(("LC_ALL" . "C")) :base (stack-process:environment))
 ```
 
 Miser: reads through `miser-sys:getenv` (0.10.3); sets and removes with libc `setenv` / `unsetenv` through Miser's built-in `miser-ffi` module (0.11.0). UIOP and children see the change.
@@ -150,7 +157,7 @@ ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environm
   (stack-process:user-interrupt () (stop-server)))  ; Ctrl-C (SIGINT) in the main thread
 ```
 
-- `add-exit-hook` / `remove-exit-hook` / `exit-hooks` / `exit-hooks-supported-p`: one list, newest first, `eql` duplicates ignored, each hook runs once. A failing hook prints one line on `*error-output*`; the others still run and the exit code stays. Not run on an abort exit. SBCL `sb-ext:*exit-hooks*`, CCL `ccl:*lisp-cleanup-functions*`, ECL `si:*exit-hooks*`, ABCL a JVM shutdown hook.
+- `add-exit-hook` / `remove-exit-hook` / `exit-hooks` / `exit-hooks-supported-p`: one list, newest first, `eql` duplicates ignored, each hook runs once. Safe to call from several threads at once (0.15.0, a concurrency-protocol lock). A failing hook prints one line on `*error-output*`; the others still run and the exit code stays. Not run on an abort exit. SBCL `sb-ext:*exit-hooks*`, CCL `ccl:*lisp-cleanup-functions*`, ECL `si:*exit-hooks*`, ABCL a JVM shutdown hook.
 - `user-interrupt` (type) / `user-interrupt-supported-p`: signalled inside a `continue` restart that resumes the interrupted code. SBCL `sb-sys:interactive-interrupt`, CCL `ccl:interrupt-signal-condition` (via `ccl:*break-hook*`), ECL `ext:interactive-interrupt`, ABCL a process-protocol condition. Unhandled: as before (ABCL exits 130).
 - SBCL and ABCL: loading the system installs a SIGINT handler that hands Ctrl-C to the main thread; `set-signal :int` replaces it.
 

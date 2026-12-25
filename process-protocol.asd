@@ -1,9 +1,9 @@
 (defsystem "process-protocol"
-  :version "0.14.0"
+  :version "0.15.0"
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ()
+  :depends-on ("uiop" (:version "concurrency-protocol" "0.2.0"))
 
   :serial t
   :pathname "src"

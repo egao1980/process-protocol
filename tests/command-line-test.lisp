@@ -145,4 +145,18 @@
              (process-protocol:command-line-syntax-error (e) e))))
     (ok (eql 2 (and e (process-protocol:command-line-syntax-error-position e))))))
 
+(deftest reports-name-a-quoted-program
+  ;; #56: condition reports read the program with the command-line rules.
+  (flet ((report (command)
+           (princ-to-string (make-condition 'process-protocol:process-timeout-error
+                                            :command command :timeout 1))))
+    (let ((r (report "\"/opt/my app/x\" --token s3cret")))
+      (ok (search "/opt/my app/x" r) "the whole quoted program path")
+      (ng (search "s3cret" r) "never the arguments"))
+    (ok (search ": prog" (report "   prog --token s3cret")) "leading blanks start no word")
+    (let ((r (report "'open --token s3cret")))
+      (ng (search "s3cret" r) "an unparsable string: up to the first blank"))
+    (ok (search ": /bin/x a" (report '("/bin/x a" "--token" "s3cret")))
+        "a list: its first element as is")))
+
 ;;; :resolve-program (CreateProcess search for an unquoted program path)

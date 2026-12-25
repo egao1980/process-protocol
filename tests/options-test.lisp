@@ -62,7 +62,9 @@
   (ok (eq :string (process-protocol:normalize-capture 'character)))
   (ok (null (process-protocol:normalize-capture nil)))
   (ok (signals (process-protocol:normalize-capture :bogus)
-               'process-protocol:process-error)))
+               'process-protocol:process-error))
+  (ok (signals (process-protocol:normalize-capture :inherit) 'process-protocol:process-error)
+      "#15: :INHERIT is for backends with :INHERIT-STDIO, never a capture kind"))
 
 (deftest element-type-designators
   (ok (eq 'character (process-protocol:normalize-element-type nil)))

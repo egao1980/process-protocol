@@ -6,12 +6,21 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      os-json:
+        description: 'Only these runners, e.g. ["windows-latest"] (empty: all, plus the other Lisps)'
+        required: false
+        type: string
+        default: ""
 
 jobs:
   test:
     uses: egao1980/cl-repository/.github/workflows/test-system.yml@main
+    with:
+      os-json: ${{ inputs.os-json || '["ubuntu-latest","macos-latest","windows-latest"]' }}
 
   test-impl:
+    if: ${{ !inputs.os-json }}
     strategy:
       fail-fast: false
       matrix:
