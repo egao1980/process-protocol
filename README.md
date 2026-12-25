@@ -34,6 +34,8 @@ RPC framing is **not** here — see [`rpc-protocol`](https://github.com/egao1980
 | `:shell t` (`run`, `launch`) | The command must be a string. A list with `:shell t` signals `process-error` (0.10.0): joining it would let shell syntax inside an element run. |
 | `:inherit` (`:input`, `:output`, `:error-output`; `run`, `launch`; 0.15.0) | The child uses this process's own stdin / stdout / stderr as they are: a terminal stays a terminal (an `$EDITOR`, a pager). Nothing is captured (`run` returns `nil` for that stream, the `launch` handle's stream reader is `nil`). Only backends with `supports-p :inherit-stdio`; others refuse it (`run`: `process-error`). The backend half is process-backend-uiop work. |
 
+A keyword not in this table (or `:backend`) is a `process-error` from `run` / `launch` (0.18.0, #63): `:stdout` is refused, not ignored.
+
 Backend failures are `process-error`; a wrapped implementation condition is in `process-error-cause`. Condition reports name the program only, never its arguments (they may hold tokens); the full command is in `process-error-command`.
 
 ```lisp
@@ -86,6 +88,19 @@ Backends implement `(process-send-signal handle signum &key tree &allow-other-ke
 with a numeric signal. Its default method signals `process-not-supported`.
 This separate operation protects callers using older backends that ignore
 extra keywords to `process-kill`. Keep all published generic functions unchanged.
+
+## Signal a pid you hold no handle for (0.18.0)
+
+```lisp
+(let ((pid (parse-integer (uiop:read-file-line "server.pid"))))
+  (when (stack-process:pid-alive-p pid)
+    (stack-process:signal-pid pid :term)))   ; → T sent, NIL no such process
+```
+
+- `signal-pid pid signal`: `signal` as `signal-number` (keyword or number). → T when sent, NIL when no process has `pid`. Refused (another user's process): `process-signal-error`. A pid that is not a positive integer: `type-error`.
+- `pid-alive-p pid`: true while a process has `pid`, ours or not. A child that exited but was not waited for still counts. Another user's process counts as alive (ECL and Miser give no errno: there it reads as NIL).
+- Unix: `kill(2)`. Windows (SBCL): `:term` and `:kill` both `TerminateProcess` with exit code 1, as `kill`; any other signal is `process-not-supported`. ABCL: the JVM's `ProcessHandle`, `:term` / `:kill` only.
+- A pid can be reused once its process is gone: for a child you started, keep its handle and use `kill`.
 
 ## Process trees (0.4.0)
 

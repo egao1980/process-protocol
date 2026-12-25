@@ -202,3 +202,94 @@
   (unless (process-protocol:signals-supported-p)
     (ok (signals (process-protocol:set-signal :term :ignore)
                  'process-protocol:process-signal-error))))
+
+;;; #62: signal / check a pid this process did not start through a handle.
+
+(defun windows-host-p ()
+  (and (or (find :win32 *features*) (find :windows *features*)) t))
+
+(defun start-sleeper ()
+  "A child that sleeps about 30 s, started with UIOP (not through a backend).
+→ (values process-info pid). Unix: the shell prints its pid, then execs sleep
+(UIOP has no pid on ABCL)."
+  (if (windows-host-p)
+      (let ((info (uiop:launch-program '("ping" "-n" "30" "127.0.0.1")
+                                       :output nil :error-output nil)))
+        (values info (uiop:process-info-pid info)))
+      (let ((info (uiop:launch-program '("sh" "-c" "echo $$; exec sleep 30")
+                                       :output :stream :error-output nil)))
+        (values info (parse-integer (read-line (uiop:process-info-output info)))))))
+
+(defun stop-sleeper (info)
+  (when (uiop:process-alive-p info)
+    (uiop:terminate-process info :urgent t))
+  (uiop:wait-process info))
+
+(defun reaped-pid ()
+  "The pid of a child that has exited and been reaped."
+  (if (windows-host-p)
+      (let ((info (uiop:launch-program '("cmd" "/c" "exit"))))
+        (prog1 (uiop:process-info-pid info)
+          (uiop:wait-process info)))
+      (parse-integer (uiop:run-program '("sh" "-c" "echo $$") :output :string))))
+
+(deftest pid-alive-p-own-and-gone
+  (multiple-value-bind (info pid) (start-sleeper)
+    (unwind-protect
+         (ok (eq t (process-protocol:pid-alive-p pid))
+             "a running child is alive")
+      (stop-sleeper info)))
+  (ng (process-protocol:pid-alive-p (reaped-pid)) "a reaped child is not"))
+
+(deftest pid-alive-p-other-user
+  (if (windows-host-p)
+      (skip "Unix pid 1")
+      (ok (eq t (process-protocol:pid-alive-p 1))
+          "pid 1 runs as another user: alive, not ours to signal")))
+
+(deftest signal-pid-term-and-kill
+  (dolist (signal (list :term :kill (if (windows-host-p) :term (process-protocol:signal-number :kill))))
+    (multiple-value-bind (info pid) (start-sleeper)
+      (unwind-protect
+           (progn
+             (ok (eq t (process-protocol:signal-pid pid signal))
+                 (format nil "~s is delivered" signal))
+             (uiop:wait-process info)
+             (ng (process-protocol:pid-alive-p pid)
+                 (format nil "~s ends the child" signal)))
+        (stop-sleeper info)))))
+
+(deftest signal-pid-gone
+  (ng (process-protocol:signal-pid (reaped-pid) :term)
+      "no process: NIL, not an error"))
+
+(deftest signal-pid-refused
+  ;; SIGCONT to pid 1: refused for a normal user, harmless for root (a CI
+  ;; container), so either outcome is fine; a refusal is a signal error. The
+  ;; JVM (ABCL) sends only :TERM and :KILL.
+  (if (windows-host-p)
+      (skip "Unix pid 1")
+      (let ((outcome (handler-case (process-protocol:signal-pid 1 :cont)
+                       (process-protocol:process-not-supported () :not-supported)
+                       (process-protocol:process-signal-error (c)
+                         (and (eql (process-protocol:signal-number :cont)
+                                   (process-protocol:process-signal-error-signum c))
+                              :refused)))))
+        (ok (member outcome '(t :refused #+abcl :not-supported))))))
+
+(deftest signal-pid-bad-arguments
+  (dolist (pid '(0 -1 "12" nil))
+    (ok (signals (process-protocol:signal-pid pid :term) 'type-error)
+        (format nil "pid ~s refused" pid))
+    (ok (signals (process-protocol:pid-alive-p pid) 'type-error)))
+  (ok (signals (process-protocol:signal-pid 1 :not-a-signal)
+               'process-protocol:process-signal-error)))
+
+(deftest signal-pid-windows-other-signals
+  (if (windows-host-p)
+      (multiple-value-bind (info pid) (start-sleeper)
+        (unwind-protect
+             (ok (signals (process-protocol:signal-pid pid :int)
+                          'process-protocol:process-not-supported))
+          (stop-sleeper info)))
+      (skip "Windows only")))
