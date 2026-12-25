@@ -48,6 +48,39 @@
     (ng (process-protocol:supports-p :output-limit :backend b)
         "a backend that does not say so does not honour :output-limit")))
 
+;;; Unknown keywords (#63): a misspelt option is an error, never a silently
+;;; different process.
+
+(deftest run-refuses-unknown-keywords
+  (let ((b (make-instance 'recording-backend)))
+    (ok (signals (process-protocol:run '("x") :backend b :stdout :string)
+                 'process-protocol:process-error))
+    (ok (null (backend-calls b)) "the backend is not called")
+    (let ((c (handler-case (process-protocol:run '("x") :backend b :stdin "a")
+               (process-protocol:process-error (c) c))))
+      (ok (equal '("x") (process-protocol:process-error-command c)))
+      (ok (search ":STDIN" (princ-to-string c)) "the report names the keyword"))))
+
+(deftest launch-refuses-unknown-keywords
+  (let ((b (make-instance 'recording-backend)))
+    (dolist (key '(:stdin :stdout :stderr :timeout :output-limit))
+      (ok (signals (process-protocol:launch '("x") :backend b key nil)
+                   'process-protocol:process-error)
+          (format nil "launch refuses ~s" key)))
+    (ok (null (backend-calls b)) "the backend is not called")))
+
+(deftest facade-accepts-every-documented-keyword
+  (let ((b (make-instance 'recording-backend)))
+    (process-protocol:run '("x") :backend b :input nil :output nil :error-output nil
+                                 :error nil :directory nil :env nil :env-mode :merge
+                                 :timeout nil :discard-stderr nil :shell nil
+                                 :external-format nil :process-group nil :output-limit nil)
+    (process-protocol:launch '("x") :backend b :input nil :output nil :error-output nil
+                                    :error nil :directory nil :env nil :env-mode :merge
+                                    :shell nil :element-type nil :external-format nil
+                                    :process-group nil)
+    (ok (= 2 (length (backend-calls b))))))
+
 (defclass old-shape-backend (process-protocol:process-backend) ())
 
 (deftest old-backend-method-stays-congruent
