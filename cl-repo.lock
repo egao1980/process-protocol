@@ -11,4 +11,4 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("process-protocol.asd"
-   "sha256:94e4dd7fe57bd47465002730ca05c7ade8ff34e6af932df27768010a20740e67")))
+   "sha256:ac8a28029ec04622173617a9ffdfe4b7af07fe266677883950b2330e9cc4ef90")))

@@ -129,6 +129,25 @@ Miser: reads through `miser-sys:getenv` (0.10.3); sets and removes with libc `se
 
 ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environment still changes, in two layers. (1) The native environ: libc `setenv` / `unsetenv` (`_putenv_s` on Windows) through JNA when it is on the class path, else the JDK 22+ foreign function API; native libraries see it. (2) Java's cached copy in `java.lang.ProcessEnvironment`, so `System.getenv`, `ext:getenv` / UIOP and `ProcessBuilder` children see it: reached with `setAccessible` when `--add-opens java.base/java.util=ALL-UNNAMED` (and `java.base/java.lang` on Windows) is given, else through `sun.misc.Unsafe`. On JDK 24+ the JDK prints a one-time warning for each; `--enable-native-access=ALL-UNNAMED` and the `--add-opens` flags silence them. `environment-unsupported-error` comes only when both layers fail, and `environment-unsupported-error-reason` says what each one said. A bad name (empty, or with `=`) signals `process-error`. Windows SBCL updates both the C runtime table and the Win32 block.
 
+## Runtime discovery and explicit runtime (0.16.0)
+
+`lisp-home` gives the directory of this Lisp's bundled systems (or NIL). `fresh-image-command` gives argv for a clean child of the running Lisp (or NIL; never for an embedded SBCL application). Neither launches a process.
+
+A saved executable cannot discover its builder's runtime. Say it once at start:
+
+```lisp
+(process-protocol:use-lisp-runtime :runtime #p"/opt/sbcl/bin/sbcl"
+                                   :core #p"/opt/sbcl/lib/sbcl/sbcl.core"
+                                   :home "/opt/sbcl/lib/sbcl")   ; → T
+(process-protocol:lisp-runtime)   ; → (:runtime #p"…" :core #p"…" :home #p"/opt/sbcl/lib/sbcl/")
+(process-protocol:use-lisp-runtime) ; no keys: back to discovery
+```
+
+- Process-wide; each call replaces all three. A value is NIL, a physical pathname or a native namestring, absolute and not wild (else `process-error`, nothing changes). Existence is checked at use.
+- An explicit part replaces the discovered one; a missing explicit part gives NIL, with no fallback. No explicit home on SBCL: looked up beside the effective core, then the effective runtime.
+- Give `:runtime` together with `:core`. Meaning per Lisp: SBCL runtime and core; CCL kernel and heap image; ECL executable (core ignored); ABCL `java` and the ABCL jar.
+- `sb-ext:*runtime-pathname*`, `*core-pathname*`, `SBCL_HOME` and `CLASSPATH` are left alone.
+
 ## Signals (0.4.2)
 
 - `set-signal` records the handler only after the native install succeeds (Unix). A rejected install (e.g. an out-of-range number) leaves `get-signal` at its previous value (#12). Windows has no native install: the handler is recorded for in-process `raise-signal` as before.
