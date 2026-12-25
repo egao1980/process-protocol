@@ -26,8 +26,8 @@ RPC framing is **not** here — see [`rpc-protocol`](https://github.com/egao1980
 |-----|---------|
 | `:env` | List of `("NAME" . "value")` or `"NAME=value"`. Added to the inherited environment; a `NIL` value unsets. Names are case-insensitive on Windows. |
 | `:env-mode` | `:merge` (default) or `:replace` (the child sees `:env` only). Program lookup uses the parent's `PATH`. `merge-environment` is the reference. |
-| `:output` / `:error-output` (`run`) | `:octets` (default): exact bytes, never decoded. `:string`: decoded with `:external-format` (default `:utf-8`). `NIL`: discarded. `:error` and `:discard-stderr` still work. |
-| `:input` (`run`) | String (encoded with `:external-format`), octet vector (as is), pathname, or input stream. |
+| `:output` / `:error-output` (`run`) | `:octets` (default): exact bytes, never decoded. `:string`: decoded with `:external-format` (default `(default-external-format)`, the current locale's encoding, read at the call; line ends are not translated). `NIL`: discarded. `:error` and `:discard-stderr` still work. |
+| `:input` (`run`) | String (encoded with `:external-format`, same default), octet vector (as is), pathname, or input stream. |
 | `:element-type` (`launch`) | `character` (default) or `:octets` — pipe streams take `read-byte` / `read-sequence` / `write-sequence` on octet vectors. |
 | `:timeout` (`run`, `wait`) | Seconds. Expiry signals `process-timeout-error` (`process-error-command`, `process-timeout-error-timeout`, `process-timeout-error-process`) with a `continue` restart that waits another `:timeout` seconds. `run` kills the child when control leaves it any other way; `wait` leaves it alive. |
 | `:output-limit` (`run`, 0.10.0) | Bytes kept per captured stream, or `nil` (default, no limit). Past it the backend closes its end of the pipe: the child gets SIGPIPE / EPIPE, as with `| head -c N`. The fourth value of `run` lists the streams that were cut (`:output`, `:error-output`), or `nil`. `supports-p :output-limit` tells whether a backend honours it. |
@@ -44,6 +44,21 @@ Backend failures are `process-error`; a wrapped implementation condition is in `
 (handler-bind ((stack-process:process-timeout-error #'continue)) ; keep waiting
   (stack-process:run '("make") :timeout 60))
 ```
+
+## Text encoding (0.17.0)
+
+```lisp
+(stack-process:default-external-format)            ; → :utf-8
+(locale-protocol:with-locale-parameters (:encoding :euc-jp)
+  (stack-process:default-external-format))         ; → :euc-jp
+(stack-process:default-external-format ja-locale)  ; explicit locale
+```
+
+- `default-external-format &optional locale` → the locale's `:encoding` ([locale-protocol](https://github.com/egao1980/locale-protocol)), an IANA keyword, unchanged. Read at each call.
+- A backend uses it when `:external-format` is left out (was: `:utf-8`). An explicit `:external-format` wins. `:octets` capture and octet pipes are unaffected.
+- The backend maps the keyword to its Lisp's external format through encoding-protocol. One it cannot use is its `process-error`.
+- Line ends pass through as the child writes them.
+- The child's `LANG` / `LC_ALL` are not read or changed.
 
 ## Send a signal to a child (0.13.0)
 

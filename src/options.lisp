@@ -85,3 +85,14 @@ NIL, :STRING or CHARACTER → CHARACTER; :OCTETS or (UNSIGNED-BYTE 8) → octets
     ((or (eq spec :octets) (equal spec '(unsigned-byte 8))) '(unsigned-byte 8))
     (t (error 'process-error
               :message (format nil "bad :element-type ~s — want :octets or CHARACTER" spec)))))
+
+;;; Text encoding
+
+(defun default-external-format (&optional (locale (locale-protocol:current-locale)))
+  "The encoding a backend uses for text pipes when the caller leaves
+:EXTERNAL-FORMAT out: LOCALE's :ENCODING parameter, an IANA keyword (:UTF-8,
+:EUC-JP, :SHIFT_JIS, :WINDOWS-1251), unchanged. LOCALE defaults to the current
+locale. Read at each call, never cached. Turning the keyword into the Lisp's
+own external-format designator is the backend's job (encoding-protocol). The
+child's LANG / LC_ALL are neither read nor changed."
+  (values (locale-protocol:locale-parameter :encoding locale)))
