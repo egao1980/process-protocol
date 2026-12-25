@@ -20,7 +20,7 @@
   :in-order-to ((test-op (test-op "process-protocol/tests"))))
 
 (defsystem "process-protocol/tests"
-  :depends-on ("process-protocol" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2") "uiop")
+  :depends-on ("process-protocol" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2") (:version "locale-protocol" "0.2.0") "uiop")
   :pathname "tests"
   :serial t
   :components ((:file "package")
@@ -32,7 +32,8 @@
                (:file "exception-ports-test")
                (:file "exit-test")
                (:file "command-line-test")
-               (:file "runtime-test"))
+               (:file "runtime-test")
+               (:file "encoding-default-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

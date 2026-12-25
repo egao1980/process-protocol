@@ -1,11 +1,15 @@
 ---
 system: process-protocol
 test-system: process-protocol/tests
-brief: runtime-brief.md
+brief: encoding-brief.md
 ---
 
-# Runtime discovery for process-protocol issue 44
+# process-protocol#48: text pipes default to the locale's encoding
 
-Implement the two public runtime operations in the brief. Preserve current public behavior and the frozen protocol signatures. Use the implementation-specific runtime APIs inside this system. Keep the runtime probes optional on unsupported Lisps. Update the system version for a feature release.
+Implement `default-external-format` (exported from `process-protocol`) as in `encoding-brief.md`. Locked decisions there stay locked.
 
-The contract lives in `tests/runtime-test.lisp`. The existing suite must stay green. Exercise the four supported child launchers and verify embedded SBCL returns nil.
+- Add `(:version "locale-protocol" "0.2.0")` to the `process-protocol` system's `:depends-on` (the test system already has it).
+- Update the `backend-run` / `backend-launch` docstrings and the README `:output` / `:external-format` rows: the default is `(default-external-format)`, no line-end translation.
+- The spec is `tests/encoding-default-test.lisp`; existing tests stay green.
+- Next minor version in the `.asd` (check origin/main first).
+- File the backend half on process-backend-uiop (use the default; map the keyword through encoding-protocol).
