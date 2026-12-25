@@ -68,6 +68,18 @@
   (uiop:native-namestring
    (asdf:system-source-file (asdf:find-system "process-protocol"))))
 
+(defun %child-registry ()
+  "(:source-registry …) for a child: this checkout and the directories of
+   process-protocol's dependencies in this image."
+  `(:source-registry
+    (:directory ,(uiop:native-namestring (uiop:pathname-directory-pathname (%asd-file))))
+    ,@(loop for name in '("concurrency-protocol" #+miser "miser-thread")
+            for system = (asdf:find-system name nil)
+            when system
+              collect `(:directory ,(uiop:native-namestring
+                                     (asdf:system-source-directory system))))
+    :ignore-inherited-configuration))
+
 (defun %scratch-directory ()
   (let ((dir (uiop:ensure-directory-pathname
               (merge-pathnames
@@ -105,8 +117,7 @@
                                          :external-format :utf-8)
                (let ((*package* (find-package "CL-USER")))
                  (format out "(require :asdf)~%")
-                 (format out "(asdf:initialize-source-registry '(:source-registry (:directory ~S) :ignore-inherited-configuration))~%"
-                         (uiop:native-namestring (uiop:pathname-directory-pathname (%asd-file))))
+                 (format out "(asdf:initialize-source-registry '~S)~%" (%child-registry))
                  (format out "(let ((*compile-verbose* nil) (*load-verbose* nil) (*compile-print* nil)) (asdf:load-system \"process-protocol\"))~%")
                  (format out "(defun cl-user::mark (x) (with-open-file (s (uiop:parse-native-namestring ~S) :direction :output :if-exists :append :if-does-not-exist :create) (format s \"~~A~~%\" x)))~%"
                          (uiop:native-namestring marker))
@@ -184,6 +195,34 @@
            (ng (member a (process-protocol:exit-hooks)) "one remove takes it out"))
       (process-protocol:remove-exit-hook a)
       (process-protocol:remove-exit-hook b))))
+
+(deftest exit-hooks-concurrent-add-and-remove
+  ;; #26: threads adding and removing distinct hooks at once lose none.
+  (when (process-protocol:exit-hooks-supported-p)
+    (let* ((threads 8) (per 200)
+           (hooks (loop repeat threads
+                        collect (loop for i below per collect (let ((i i)) (lambda () i)))))
+           (before (process-protocol:exit-hooks)))
+      (unwind-protect
+           (let ((workers
+                   (loop for mine in hooks
+                         collect (let ((mine mine))
+                                   (concurrency-protocol:make-thread
+                                    (lambda ()
+                                      (dolist (h mine) (process-protocol:add-exit-hook h))
+                                      (loop for h in mine for i from 0
+                                            when (oddp i) do (process-protocol:remove-exit-hook h)))
+                                    :name "exit-hook-worker")))))
+             (mapc #'concurrency-protocol:join-thread workers)
+             (let ((now (process-protocol:exit-hooks))
+                   (kept (loop for mine in hooks
+                               append (loop for h in mine for i from 0 when (evenp i) collect h))))
+               (ok (= (+ (length before) (length kept)) (length now))
+                   "exactly the hooks kept, no lost add or remove")
+               (ok (every (lambda (h) (member h now)) kept))
+               (ok (every (lambda (h) (member h now)) before) "earlier hooks stay")))
+        (dolist (mine hooks)
+          (dolist (h mine) (process-protocol:remove-exit-hook h)))))))
 
 (deftest exit-hooks-returns-a-fresh-list
   (let ((a (lambda () :a)))

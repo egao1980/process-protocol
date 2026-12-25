@@ -1,5 +1,8 @@
 ;;; cl-repo.lock -- auto-generated, do not edit
-((:system "rove" :version "0.15.1" :index-digest
+((:system "concurrency-protocol" :version "0.2.0" :index-digest
+  "sha256:97eb1515baad40e0a985783f08dc602bd6d22c1f4bdbc4c35e19ab983060c522"
+  :registry "https://ghcr.io")
+ (:system "rove" :version "0.15.1" :index-digest
   "sha256:352f0c047606faff941e6b55372ac032a2ff8d754965e9ffd2b2d4e9f208b3aa"
   :registry "https://ghcr.io")
  (:system "rove-fixtures" :version "0.1.2" :index-digest
@@ -8,4 +11,4 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("process-protocol.asd"
-   "sha256:7825a11f00125a8732ca5c4a9ebccbf59c69c214a0f440160facad658eb2dfd5")))
+   "sha256:0f1740192e9b7af50be49848707fe97d2996770d39dcda8755dd236b9e5d0bf8")))

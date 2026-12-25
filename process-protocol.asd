@@ -3,7 +3,7 @@
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ()
+  :depends-on ("uiop" (:version "concurrency-protocol" "0.2.0"))
 
   :serial t
   :pathname "src"

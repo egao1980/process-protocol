@@ -156,7 +156,7 @@ ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environm
   (stack-process:user-interrupt () (stop-server)))  ; Ctrl-C (SIGINT) in the main thread
 ```
 
-- `add-exit-hook` / `remove-exit-hook` / `exit-hooks` / `exit-hooks-supported-p`: one list, newest first, `eql` duplicates ignored, each hook runs once. A failing hook prints one line on `*error-output*`; the others still run and the exit code stays. Not run on an abort exit. SBCL `sb-ext:*exit-hooks*`, CCL `ccl:*lisp-cleanup-functions*`, ECL `si:*exit-hooks*`, ABCL a JVM shutdown hook.
+- `add-exit-hook` / `remove-exit-hook` / `exit-hooks` / `exit-hooks-supported-p`: one list, newest first, `eql` duplicates ignored, each hook runs once. Safe to call from several threads at once (0.15.0, a concurrency-protocol lock). A failing hook prints one line on `*error-output*`; the others still run and the exit code stays. Not run on an abort exit. SBCL `sb-ext:*exit-hooks*`, CCL `ccl:*lisp-cleanup-functions*`, ECL `si:*exit-hooks*`, ABCL a JVM shutdown hook.
 - `user-interrupt` (type) / `user-interrupt-supported-p`: signalled inside a `continue` restart that resumes the interrupted code. SBCL `sb-sys:interactive-interrupt`, CCL `ccl:interrupt-signal-condition` (via `ccl:*break-hook*`), ECL `ext:interactive-interrupt`, ABCL a process-protocol condition. Unhandled: as before (ABCL exits 130).
 - SBCL and ABCL: loading the system installs a SIGINT handler that hands Ctrl-C to the main thread; `set-signal :int` replaces it.
 
