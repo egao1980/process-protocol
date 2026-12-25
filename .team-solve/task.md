@@ -4,8 +4,10 @@ test-system: process-protocol/tests
 brief: runtime-brief.md
 ---
 
-# Runtime discovery for process-protocol issue 44
+# process-protocol#50: explicit runtime, core and home
 
-Implement the two public runtime operations in the brief. Preserve current public behavior and the frozen protocol signatures. Use the implementation-specific runtime APIs inside this system. Keep the runtime probes optional on unsupported Lisps. Update the system version for a feature release.
+Implement `use-lisp-runtime` and `lisp-runtime` (exported from `process-protocol`), and make `fresh-image-command` and `lisp-home` honour them, as in `runtime-brief.md`, section "Explicit runtime (#50)". Locked decisions there stay locked.
 
-The contract lives in `tests/runtime-test.lisp`. The existing suite must stay green. Exercise the four supported child launchers and verify embedded SBCL returns nil.
+- Code goes in `src/runtime.lisp`; exports in `src/package.lisp`; a README row under the runtime section; the next minor version in the `.asd` (new API; check origin/main first, another bundle may have taken 0.15.0).
+- The spec is `tests/runtime-explicit-test.lisp`; existing tests stay green.
+- Verify on SBCL; the `#+ccl` case runs with `CL_REPOSITORY_LISP=ccl-bin/1.14`.
