@@ -419,3 +419,181 @@ A numeric NAME is used as given so an arbitrary signum can be queried."
         (%raise-windows signo)
         (%raise signo)))
   t)
+
+;;; #62: a pid this process holds no handle for (a pid file, another tool's
+;;; server). Unix: kill(2). Windows: TerminateProcess (SBCL). ABCL: the JVM's
+;;; ProcessHandle, on any OS.
+
+(defconstant +eperm+ 1 "EPERM: the same on Linux, macOS and the BSDs.")
+(defconstant +esrch+ 3 "ESRCH: the same on Linux, macOS and the BSDs.")
+
+(deftype os-pid () '(integer 1 #x7fffffff))
+
+(defun %kill-pid (pid signo)
+  "kill(2) PID with SIGNO (0: check only). → (values status errno): STATUS is
+:SENT, :GONE (ESRCH) or :REFUSED; ERRNO is NIL where the Lisp gives none."
+  (flet ((status (result errno)
+           (cond ((eql result 0) :sent)
+                 ((eql errno +esrch+) (values :gone errno))
+                 (t (values :refused errno)))))
+    (declare (ignorable #'status))
+    #+(and sbcl unix)
+    (let ((result (sb-alien:alien-funcall
+                   (sb-alien:extern-alien "kill" (function sb-alien:int sb-alien:int sb-alien:int))
+                   pid signo)))
+      (status result (and (/= result 0) (sb-alien:get-errno))))
+    #+ecl (status (si:killpid pid signo) nil)
+    #+ccl (let ((result (ccl:external-call "kill" :int pid :int signo :int)))
+            (status result (and (/= result 0) (ccl:get-errno))))
+    #+miser (status (%miser-kill pid signo) nil)
+    #-(or (and sbcl unix) ecl ccl miser)
+    (error 'process-not-supported
+           :message (format nil "signalling pid ~d (signal ~d) is not supported on ~a"
+                            pid signo (lisp-implementation-type)))))
+
+#+(and sbcl win32)
+(progn
+  (defconstant +process-terminate+ #x0001)
+  (defconstant +process-query-limited-information+ #x1000)
+  (defconstant +still-active+ 259)
+  (defconstant +error-access-denied+ 5)
+
+  (defun %win-open-process (pid access)
+    "OpenProcess. → (values handle-sap-or-nil last-error)."
+    (let ((handle (sb-alien:alien-funcall
+                   (sb-alien:extern-alien "OpenProcess"
+                                          (function sb-sys:system-area-pointer
+                                                    sb-alien:unsigned-long sb-alien:int
+                                                    sb-alien:unsigned-long))
+                   access 0 pid)))
+      (if (zerop (sb-sys:sap-int handle))
+          (values nil (sb-alien:alien-funcall
+                       (sb-alien:extern-alien "GetLastError" (function sb-alien:unsigned-long))))
+          (values handle 0))))
+
+  (defun %win-close (handle)
+    (sb-alien:alien-funcall
+     (sb-alien:extern-alien "CloseHandle" (function sb-alien:int sb-sys:system-area-pointer))
+     handle))
+
+  (defun %win-running-p (handle)
+    (sb-alien:with-alien ((code sb-alien:unsigned-long 0))
+      (and (/= 0 (sb-alien:alien-funcall
+                  (sb-alien:extern-alien "GetExitCodeProcess"
+                                         (function sb-alien:int sb-sys:system-area-pointer
+                                                   (* sb-alien:unsigned-long)))
+                  handle (sb-alien:addr code)))
+           (= code +still-active+))))
+
+  (defun %win-pid-alive-p (pid)
+    (multiple-value-bind (handle err) (%win-open-process pid +process-query-limited-information+)
+      (if handle
+          (unwind-protect (%win-running-p handle) (%win-close handle))
+          ;; Access denied: the process exists but belongs to someone else.
+          (eql err +error-access-denied+))))
+
+  (defun %win-terminate (pid)
+    "TerminateProcess PID with exit code 1 (as PROCESS-KILL). → T, or NIL when gone."
+    (multiple-value-bind (handle err)
+        (%win-open-process pid (logior +process-terminate+ +process-query-limited-information+))
+      (cond
+        ((and (null handle) (eql err +error-access-denied+))
+         (error 'process-signal-error
+                :message (format nil "cannot terminate pid ~d: access denied" pid)))
+        ((null handle) nil)
+        (t
+         (unwind-protect
+              (cond
+                ((not (%win-running-p handle)) nil)
+                ((/= 0 (sb-alien:alien-funcall
+                        (sb-alien:extern-alien "TerminateProcess"
+                                               (function sb-alien:int sb-sys:system-area-pointer
+                                                         sb-alien:unsigned-int))
+                        handle 1))
+                 t)
+                (t (error 'process-signal-error
+                          :message (format nil "TerminateProcess of pid ~d failed" pid))))
+           (%win-close handle)))))))
+
+#+abcl
+(progn
+  (defun %jvm-process-handle (pid)
+    "java.lang.ProcessHandle for PID, or NIL when no process has it."
+    (let ((found (java:jstatic "of" "java.lang.ProcessHandle" pid)))
+      (and (java:jcall "isPresent" found) (java:jcall "get" found))))
+
+  (defun %jvm-handle-call (name handle)
+    "Call ProcessHandle method NAME through the interface: the JDK refuses
+reflection on its implementation class."
+    (java:jcall (java:jmethod "java.lang.ProcessHandle" name) handle))
+  (defun %jvm-signal-pid (pid name)
+    (let ((handle (%jvm-process-handle pid)))
+      (cond
+        ((not (member name '(:term :kill)))
+         (error 'process-not-supported
+                :message (format nil "the JVM sends only :TERM and :KILL, not ~s" name)))
+        ((or (null handle) (not (%jvm-handle-call "isAlive" handle))) nil)
+        ((%jvm-handle-call (if (eq name :kill) "destroyForcibly" "destroy") handle) t)
+        (t (error 'process-signal-error
+                  :message (format nil "the JVM may not signal pid ~d" pid)))))))
+
+(defun %signal-keyword (signal)
+  "SIGNAL's canonical keyword. :TERM and :KILL pass even where the OS table has
+no :KILL (Windows); anything else must be known to SIGNAL-NUMBER."
+  (let ((canon (and (keywordp signal) (%canonical-name signal))))
+    (if (member canon '(:term :kill))
+        canon
+        (signal-name (signal-number signal)))))
+
+(defun signal-pid (pid signal)
+  "Send SIGNAL (a keyword or a number, as SIGNAL-NUMBER) to the process PID,
+one this process may not have started (a pid file, another tool's server).
+→ T when sent, NIL when no process has PID. A refusal (another user's process)
+is a PROCESS-SIGNAL-ERROR; on Lisps that give no errno (ECL, Miser) so is a
+pid with no process.
+Unix: kill(2). Windows (SBCL): :TERM and :KILL both TerminateProcess, exit code
+1 as PROCESS-KILL; other signals are PROCESS-NOT-SUPPORTED. ABCL: the JVM's
+ProcessHandle destroy (:TERM) and destroyForcibly (:KILL) only.
+Prefer KILL / PROCESS-SEND-SIGNAL for a child you hold a handle for: a pid can
+be reused once its process is gone."
+  (check-type pid os-pid)
+  #+abcl (return-from signal-pid (%jvm-signal-pid pid (%signal-keyword signal)))
+  (if (%windows-p)
+      (let ((name (%signal-keyword signal)))
+        (unless (member name '(:term :kill))
+          (error 'process-not-supported
+                 :message (format nil "Windows ends a pid with :TERM or :KILL only, not ~s"
+                                  signal)))
+        #+(and sbcl win32) (%win-terminate pid)
+        #-(and sbcl win32)
+        (error 'process-not-supported
+               :message (format nil "signalling a pid is not supported on ~a"
+                                (lisp-implementation-type))))
+      (let ((signo (signal-number signal)))
+        (multiple-value-bind (status errno) (%kill-pid pid signo)
+          (ecase status
+            (:sent t)
+            (:gone nil)
+            (:refused
+             (error 'process-signal-error
+                    :signum signo
+                    :message (format nil "kill(2) of pid ~d with signal ~d failed~@[ (errno ~d)~]"
+                                     pid signo errno))))))))
+
+(defun pid-alive-p (pid)
+  "True while a process has PID, ours or not (a child that exited but was not
+yet waited for still counts). A process of another user counts as alive; on
+Lisps that give no errno (ECL, Miser) it reads as NIL."
+  (check-type pid os-pid)
+  #+abcl (return-from pid-alive-p
+           (let ((handle (%jvm-process-handle pid)))
+             (and handle (%jvm-handle-call "isAlive" handle) t)))
+  (if (%windows-p)
+      (progn
+        #+(and sbcl win32) (%win-pid-alive-p pid)
+        #-(and sbcl win32)
+        (error 'process-not-supported
+               :message (format nil "checking a pid is not supported on ~a"
+                                (lisp-implementation-type))))
+      (multiple-value-bind (status errno) (%kill-pid pid 0)
+        (or (eq status :sent) (eql errno +eperm+)))))

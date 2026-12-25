@@ -94,6 +94,8 @@
            #:process-not-supported
            #:process-send-signal
            #:environment
-           #:default-external-format))
+           #:default-external-format
+           #:signal-pid
+           #:pid-alive-p))
 
 (in-package #:process-protocol)

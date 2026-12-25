@@ -183,10 +183,32 @@ says so with a capability here.")
   (loop for (k v) on keys by #'cddr
         unless (eq k :backend) collect k and collect v))
 
+;;; Keywords RUN / LAUNCH take (#63). The generics keep &ALLOW-OTHER-KEYS for
+;;; method congruence, so the facade is where a misspelt option is caught.
+
+(defparameter *run-keywords*
+  '(:backend :input :output :error-output :error :directory :env :env-mode :timeout
+    :discard-stderr :shell :external-format :process-group :output-limit))
+
+(defparameter *launch-keywords*
+  '(:backend :input :output :error-output :error :directory :env :env-mode :shell
+    :element-type :external-format :process-group))
+
+(defun %check-keywords (operation command keys known)
+  "Signal PROCESS-ERROR when the plist KEYS holds a keyword not in KNOWN."
+  (loop for key in keys by #'cddr
+        unless (member key known)
+          do (error 'process-error
+                    :command command
+                    :message (format nil "~a: unknown keyword ~s — want one of ~{~s~^ ~}"
+                                     operation key known))))
+
 (defun run (command &rest keys &key (backend *process-backend*) &allow-other-keys)
+  (%check-keywords "run" command keys *run-keywords*)
   (apply #'backend-run (%ensure-backend backend) command (%without-backend keys)))
 
 (defun launch (command &rest keys &key (backend *process-backend*) &allow-other-keys)
+  (%check-keywords "launch" command keys *launch-keywords*)
   (apply #'backend-launch (%ensure-backend backend) command (%without-backend keys)))
 
 (defun wait (handle &rest keys &key timeout &allow-other-keys)
