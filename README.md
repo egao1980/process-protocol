@@ -118,6 +118,12 @@ UIOP reads (`getenv`) and sets (`(setf getenv)`, which loads sb-posix on SBCL) b
 (setf (stack-process:environment-variable "LC_ALL") nil)  ; also removes
 ```
 
+`environment` (0.15.0) lists the whole environment as `"NAME=VALUE"` strings, the `:base` that `merge-environment` takes. SBCL `sb-ext:posix-environ`, CCL the C `environ`, ECL `ext:environ`, ABCL `System.getenv()`, Miser `miser-sys:environment`; elsewhere `environment-unsupported-error`.
+
+```lisp
+(stack-process:merge-environment '(("LC_ALL" . "C")) :base (stack-process:environment))
+```
+
 Miser: reads through `miser-sys:getenv` (0.10.3); sets and removes with libc `setenv` / `unsetenv` through Miser's built-in `miser-ffi` module (0.11.0). UIOP and children see the change.
 
 ABCL (0.5.1): `System.getenv()` is an unmodifiable map, but the process environment still changes, in two layers. (1) The native environ: libc `setenv` / `unsetenv` (`_putenv_s` on Windows) through JNA when it is on the class path, else the JDK 22+ foreign function API; native libraries see it. (2) Java's cached copy in `java.lang.ProcessEnvironment`, so `System.getenv`, `ext:getenv` / UIOP and `ProcessBuilder` children see it: reached with `setAccessible` when `--add-opens java.base/java.util=ALL-UNNAMED` (and `java.base/java.lang` on Windows) is given, else through `sun.misc.Unsafe`. On JDK 24+ the JDK prints a one-time warning for each; `--enable-native-access=ALL-UNNAMED` and the `--add-opens` flags silence them. `environment-unsupported-error` comes only when both layers fail, and `environment-unsupported-error-reason` says what each one said. A bad name (empty, or with `=`) signals `process-error`. Windows SBCL updates both the C runtime table and the Win32 block.

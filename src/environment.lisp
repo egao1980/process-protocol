@@ -21,6 +21,46 @@ it is not set."
   (check-type name string)
   (%getenv name))
 
+#+ccl
+(defun %ccl-environ ()
+  "The C `environ' array as strings."
+  (let ((env (ccl:%get-ptr
+              #+darwin (ccl:external-call "_NSGetEnviron" :address)
+              #-darwin (ccl:foreign-symbol-address "environ"))))
+    (loop for i from 0
+          for p = (ccl:%get-ptr env (* i 8))
+          until (ccl:%null-ptr-p p)
+          collect (ccl:%get-cstring p))))
+
+#+abcl
+(defun %abcl-environ ()
+  "System.getenv() as strings. Through the public interfaces: the map's
+classes are private."
+  (let ((it (java:jcall (java:jmethod "java.util.Set" "iterator")
+                        (java:jcall (java:jmethod "java.util.Map" "entrySet")
+                                    (java:jstatic "getenv" "java.lang.System"))))
+        (has-next (java:jmethod "java.util.Iterator" "hasNext"))
+        (next (java:jmethod "java.util.Iterator" "next"))
+        (key (java:jmethod "java.util.Map$Entry" "getKey"))
+        (value (java:jmethod "java.util.Map$Entry" "getValue")))
+    (loop while (java:jcall has-next it)
+          collect (let ((e (java:jcall next it)))
+                    (concatenate 'string (java:jcall key e) "=" (java:jcall value e))))))
+
+(defun environment ()
+  "This process's environment: a fresh list of \"NAME=VALUE\" strings, in
+the order the OS keeps them (the :BASE that MERGE-ENVIRONMENT takes). Changes
+made with (SETF ENVIRONMENT-VARIABLE) show. Signals
+ENVIRONMENT-UNSUPPORTED-ERROR (operation :READ, no name) on a Lisp that cannot
+list it."
+  #+sbcl (sb-ext:posix-environ)
+  #+ccl (%ccl-environ)
+  #+ecl (ext:environ)
+  #+abcl (%abcl-environ)
+  #+miser (copy-list (miser-sys:environment))
+  #-(or sbcl ccl ecl abcl miser)
+  (error 'environment-unsupported-error :operation :read))
+
 #+(and sbcl win32)
 (defun %win32-setenv (name value)
   "VALUE (NIL removes) in the C runtime's table, which SB-EXT:POSIX-GETENV

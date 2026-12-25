@@ -37,6 +37,26 @@
          (ng (process-protocol:environment-variable *var*) "a NIL value removes it"))
     (ignore-errors (process-protocol:unset-environment-variable *var*))))
 
+(deftest environment-lists-this-process
+  (let ((env (process-protocol:environment)))
+    (ok (every #'stringp env))
+    (ok (every (lambda (s) (position #\= s :start 1)) env) "every entry is NAME=VALUE")
+    (ok (member (concatenate 'string "PATH=" (process-protocol:environment-variable "PATH"))
+                env :test #'string-equal)
+        "PATH is there with its value (any case on Windows)"))
+  (flet ((entry () (find-if (lambda (s) (and (> (length s) (length *var*))
+                                             (string= *var* s :end2 (length *var*))
+                                             (char= #\= (char s (length *var*)))))
+                            (process-protocol:environment))))
+    (unwind-protect
+         (progn
+           (ng (entry))
+           (setf (process-protocol:environment-variable *var*) "a=b c")
+           (ok (equal (concatenate 'string *var* "=a=b c") (entry)) "a set variable shows")
+           (process-protocol:unset-environment-variable *var*)
+           (ng (entry) "an unset one is gone"))
+      (ignore-errors (process-protocol:unset-environment-variable *var*)))))
+
 #+abcl
 (deftest abcl-native-environment-layer
   "The libc environ changes too (what native libraries read)."

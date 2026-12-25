@@ -76,7 +76,8 @@ changed). ENVIRONMENT-VARIABLE / (SETF
 ENVIRONMENT-VARIABLE) / UNSET-ENVIRONMENT-VARIABLE signal it instead of
 pretending.")
   (:report (lambda (c s)
-             (format s "this Lisp cannot ~(~a~) environment variable ~s~@[: ~a~]"
-                     (environment-unsupported-error-operation c)
-                     (environment-unsupported-error-name c)
-                     (environment-unsupported-error-reason c)))))
+             (let ((name (environment-unsupported-error-name c)))
+               (format s "this Lisp cannot ~(~a~) ~:[its environment~;~:*environment variable ~s~]~@[: ~a~]"
+                       (environment-unsupported-error-operation c)
+                       name
+                       (environment-unsupported-error-reason c))))))
