@@ -104,6 +104,7 @@
            #:url-refused-scheme
            #:url-refused-reason
            #:url-opener-error
-           #:url-opener-error-exit-code))
+           #:url-opener-error-exit-code
+           #:find-program))
 
 (in-package #:process-protocol)
