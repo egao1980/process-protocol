@@ -96,6 +96,14 @@
            #:environment
            #:default-external-format
            #:signal-pid
-           #:pid-alive-p))
+           #:pid-alive-p
+           #:open-url
+           #:*url-opener*
+           #:find-url-opener
+           #:url-refused
+           #:url-refused-scheme
+           #:url-refused-reason
+           #:url-opener-error
+           #:url-opener-error-exit-code))
 
 (in-package #:process-protocol)

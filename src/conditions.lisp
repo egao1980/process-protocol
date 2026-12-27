@@ -68,3 +68,18 @@ pretending.")
                        (environment-unsupported-error-operation c)
                        name
                        (environment-unsupported-error-reason c))))))
+
+(define-condition url-refused (process-error)
+  ((scheme :initarg :scheme :reader url-refused-scheme :initform nil
+           :documentation "The URL's scheme in lower case, or NIL when it has none.")
+   (reason :initarg :reason :reader url-refused-reason
+           :documentation ":SCHEME (not one of the allowed ones) or :SYNTAX."))
+  (:documentation "OPEN-URL did not hand the URL to any program. The report never
+holds the URL: it may carry a token."))
+
+(define-condition url-opener-error (process-error)
+  ((exit-code :initarg :exit-code :reader url-opener-error-exit-code :initform nil
+              :documentation "What the program exited with, or NIL when it did not start."))
+  (:documentation "No program to open URLs was found, or it did not start (CAUSE), or
+it failed (EXIT-CODE). Signalled by OPEN-URL with a USE-VALUE restart that takes
+another opener. The report never holds the URL."))
