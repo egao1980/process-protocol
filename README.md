@@ -48,6 +48,19 @@ Backend failures are `process-error`; a wrapped implementation condition is in `
   (stack-process:run '("make") :timeout 60))
 ```
 
+## Open a URL in the default browser (0.19.0)
+
+```lisp
+(stack-process:open-url "http://127.0.0.1:8080/")        ; → T
+(stack-process:open-url "mailto:a@example.org" :schemes '("mailto"))
+```
+
+- The URL is one argument of the system's program and never goes through a shell: `rundll32 url.dll,FileProtocolHandler` on Windows, `/usr/bin/open` on macOS, the `xdg-open` on `PATH` elsewhere. `find-url-opener` names it.
+- Only `http` and `https`, unless `:schemes` lists others. Another scheme, no scheme, no host, or a character RFC 3986 does not allow (space, quote, backslash, control, non-ASCII): `url-refused` (`url-refused-scheme`, `url-refused-reason` `:scheme` / `:syntax`), before anything runs.
+- No program, one that does not start, or a non-zero exit within `:timeout` (5 s): `url-opener-error` (`url-opener-error-exit-code`, `process-error-cause`) with `use-value`, which takes another opener.
+- `*url-opener*`: a program, a list with its arguments, or a function of the URL. Bind it in tests so that no browser opens.
+- Reports never hold the URL. The command line does: other users of the machine can read it, so no long-lived token belongs in it.
+
 ## Text encoding (0.17.0)
 
 ```lisp
