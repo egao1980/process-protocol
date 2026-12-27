@@ -1,5 +1,5 @@
 (defsystem "process-protocol"
-  :version "0.19.0"
+  :version "0.20.0"
   :description "CLOS subprocess protocol for cl-stack (run/launch/wait/kill + process groups + signal)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -17,6 +17,7 @@
                (:file "signals")
                (:file "exception-ports")
                (:file "exit")
+               (:file "find-program")
                (:file "open-url"))
   :in-order-to ((test-op (test-op "process-protocol/tests"))))
 
@@ -32,6 +33,7 @@
                (:file "tree-test")
                (:file "exception-ports-test")
                (:file "exit-test")
+               (:file "find-program-test")
                (:file "open-url-test")
                (:file "command-line-test")
                (:file "runtime-test")

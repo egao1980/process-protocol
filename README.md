@@ -48,6 +48,14 @@ Backend failures are `process-error`; a wrapped implementation condition is in `
   (stack-process:run '("make") :timeout 60))
 ```
 
+## Find a program (0.20.0)
+
+```lisp
+(stack-process:find-program "git")            ; → "/usr/bin/git", or NIL
+```
+
+The first file of that name in `PATH` (absolute directories only, a directory of that name is skipped), as a native namestring. On Windows a name without a type gets `.exe`. A name with a directory is not looked up: that file, or `NIL`.
+
 ## Open a URL in the default browser (0.19.0)
 
 ```lisp

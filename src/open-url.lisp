@@ -10,16 +10,6 @@
 its place: a program (a string), a list of a program and its leading arguments, or
 a function that gets the URL (a test, an application that shows the page itself).")
 
-(defun %file-on-path (name)
-  "The native name of the file NAME in an absolute directory of PATH, or NIL."
-  (loop for directory in (uiop:split-string (or (environment-variable "PATH") "")
-                                            :separator ":")
-        for file = (and (plusp (length directory))
-                        (char= #\/ (char directory 0))
-                        (concatenate 'string (string-right-trim "/" directory) "/" name))
-        when (and file (uiop:file-exists-p (uiop:parse-native-namestring file)))
-          return file))
-
 (defun find-url-opener ()
   "What OPEN-URL gives the URL to: a function, or a fresh list of strings (a program
 and its leading arguments), or NIL when this system has no such program.
@@ -32,7 +22,7 @@ PATH elsewhere."
                        (or (environment-variable "SystemRoot") "C:\\Windows"))
                "url.dll,FileProtocolHandler"))
         ((uiop:os-macosx-p) (list "/usr/bin/open"))
-        (t (let ((file (%file-on-path "xdg-open")))
+        (t (let ((file (find-program "xdg-open")))
              (and file (list file))))))
 
 (defun %ascii-alphanumeric-p (char)
