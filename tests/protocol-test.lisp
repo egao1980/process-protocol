@@ -141,7 +141,10 @@
     process-protocol:process-group-error-process
     process-protocol:process-signal-error-signum
     process-protocol:process-timeout-error-process
-    process-protocol:process-timeout-error-timeout))
+    process-protocol:process-timeout-error-timeout
+    process-protocol:url-opener-error-exit-code
+    process-protocol:url-refused-reason
+    process-protocol:url-refused-scheme))
 
 (deftest every-exported-generic-has-a-frozen-shape
   (do-external-symbols (s :process-protocol)
