@@ -1,7 +1,19 @@
 ;;; cl-repo.lock -- auto-generated, do not edit
-((:system "concurrency-protocol" :version "0.2.0" :index-digest
+((:system "alexandria" :version "1.0.1" :index-digest
+  "sha256:d494ab8de2265f0ddd53b8a364fdfa9cfabce955e59c050a1f1df87ba907261b"
+  :registry "https://ghcr.io" :lisps ("abcl"))
+ (:system "bordeaux-threads" :version "0.9.4.1" :index-digest
+  "sha256:6aea44ac7fd7d2f0275fc6639b689f70431e51846f9faa2422f290e7a845463a"
+  :registry "https://ghcr.io" :lisps ("abcl"))
+ (:system "concurrency-protocol" :version "0.2.0" :index-digest
   "sha256:97eb1515baad40e0a985783f08dc602bd6d22c1f4bdbc4c35e19ab983060c522"
   :registry "https://ghcr.io")
+ (:system "dissect" :version "1.0.0" :index-digest
+  "sha256:64c43441ed71b129ec7972e9f62279bfdb0c781a1c95441e781be98732ad9c6b"
+  :registry "https://ghcr.io" :lisps ("abcl"))
+ (:system "global-vars" :version "1.0.0" :index-digest
+  "sha256:2ee2b7ba9d2cc298cb8d4556822c7aded9437e3ce080e1162f9da5c3a5ac0fd7"
+  :registry "https://ghcr.io" :lisps ("abcl"))
  (:system "locale-protocol" :version "0.2.0" :index-digest
   "sha256:0bb6368e1587d29dc589bac6a5f598836ae346f2ad47daf7f919ef599ca42ed4"
   :registry "https://ghcr.io")
@@ -10,8 +22,36 @@
   :registry "https://ghcr.io")
  (:system "rove-fixtures" :version "0.1.2" :index-digest
   "sha256:a50c5a3b32c6431a11226528183e546b91f487cfe37f362dd0bf4ec8fa2114d4"
-  :registry "https://ghcr.io"))
+  :registry "https://ghcr.io")
+ (:system "trivial-features" :version "1.0.2" :index-digest
+  "sha256:433c8dcbd97c2124d8892a31add7e5bcffdc0bfa5ede0790585903133beaafe8"
+  :registry "https://ghcr.io" :lisps ("abcl"))
+ (:system "trivial-garbage" :version "0.21.2" :index-digest
+  "sha256:2102aeefb7576aa2c30db2cacc83509cde10782ca7ff7aafad214d3d4b8b487a"
+  :registry "https://ghcr.io" :lisps ("abcl"))
+ (:system "trivial-gray-streams" :version "2.1.0.1" :index-digest
+  "sha256:1f7be86321371fe6541d1e721e6785104b78e6648c48bbd385bba21b6e4dbb99"
+  :registry "https://ghcr.io" :lisps ("abcl")))
 ;;; the project files this lock was resolved from
 (:inputs
  (("process-protocol.asd"
    "sha256:ae96bf028a9095aefa927fa2a53ff2faaf7143ffb4b64e3bd8eb34255f09a4cf")))
+;;; the Lisps this lock was resolved for, with their features
+(:lisps
+ (("sbcl" :features
+   (:cl+ssl-homebrew-arm64-found :cl+ssl-foreign-libs-already-loaded
+    :idna-unicode :cl-unicode :split-sequence :cl-ppcre :bordeaux-threads
+    :global-vars :cffi :flexi-streams :sbcl-uses-sb-rotate-byte :thread-support
+    :asdf3.3 :asdf3.2 :asdf3.1 :asdf3 :asdf2 :asdf :os-macosx :os-unix
+    :non-base-chars-exist-p :asdf-unicode :ros.script :ros.init
+    :arena-allocator :arm64 :gencgc :64-bit :ansi-cl :bsd :common-lisp :darwin
+    :ieee-floating-point :little-endian :mach-o :package-local-nicknames
+    :sb-core-compression :sb-ldb :sb-package-locks :sb-thread :sb-unicode :sbcl
+    :unix)
+   :systems nil)
+  ("abcl" :features
+   (:asdf3.3 :asdf3.2 :asdf3.1 :asdf3 :asdf2 :asdf :os-macosx :os-unix
+    :asdf-unicode :ros.init :nio :virtual-threads :aarch64 :unix :darwin
+    :java-27 :jvm-27.0.1.1 :armedbear :abcl :common-lisp :ansi-cl :cdr6 :mop
+    :package-local-nicknames)
+   :systems ("asdf" "asdf-package-system" "uiop"))))

@@ -14,14 +14,14 @@
            (progn
              (ensure-directories-exist a)
              (ensure-directories-exist b)
-             (setf (uiop:getenv "PATH")
+             (setf (process-protocol:environment-variable "PATH")
                    (format nil "~{~a~^~a~}"
                            (list "src" (uiop:inter-directory-separator)
                                  "" (uiop:inter-directory-separator)
                                  (uiop:native-namestring a) (uiop:inter-directory-separator)
                                  (string-right-trim "/\\" (uiop:native-namestring b)))))
              (funcall function a b))
-        (setf (uiop:getenv "PATH") path)
+        (setf (process-protocol:environment-variable "PATH") path)
         (uiop:delete-directory-tree root :validate t :if-does-not-exist :ignore)))))
 
 (defun make-program (directory name)
